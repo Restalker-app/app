@@ -156,9 +156,15 @@ def main():
     # ---- the bot's intro messages (once each)
     def intro(cid, body, pin=False):
         msgs = call("GET", f"/channels/{cid}/messages?limit=50")
-        if any(m["author"]["id"] == me and m.get("content", "").endswith(MARK) for m in msgs): return
+        mine = [m for m in msgs if m["author"]["id"] == me and m.get("content", "").endswith(MARK)]
         body["content"] = body.get("content", "") + MARK
         body.setdefault("allowed_mentions", {"parse": []})
+        if mine:
+            # (the project's home moved: the bot's own message is brought up to date - its text only, and only when there is exactly one)
+            if len(mine) == 1 and mine[0].get("content", "") != body["content"]:
+                call("PATCH", f"/channels/{cid}/messages/{mine[0]['id']}", {"content": body["content"], "allowed_mentions": {"parse": []}})
+                say("intro brought up to date:", cid)
+            return
         m = call("POST", f"/channels/{cid}/messages", body)
         if pin:
             try: call("PUT", f"/channels/{cid}/pins/{m['id']}")
