@@ -1,0 +1,107 @@
+# Restalker relay + Discord (stage 2 of the growth plan). Runs when relay/ changes on main, or by hand.
+# Secrets (the owner's, 2026-11-19): CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN, DISCORD_APP_ID, DISCORD_PUBLIC_KEY, DISCORD_BOT_TOKEN.
+# Nothing secret is ever printed.
+name: relay
+on:
+  push:
+    branches: [main]
+    paths: ["relay/**", ".github/workflows/relay.yml"]
+  workflow_dispatch:
+concurrency:
+  group: relay
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      DISCORD_APP_ID: ${{ secrets.DISCORD_APP_ID }}
+      DISCORD_PUBLIC_KEY: ${{ secrets.DISCORD_PUBLIC_KEY }}
+      DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
+      DIGEST_TOPIC: ${{ secrets.DIGEST_TOPIC }}
+    defaults:
+      run:
+        working-directory: relay
+    steps:
+      - name: Does this home have its keys yet
+        id: keys
+        env:
+          K: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: if [ -n "$K" ]; then echo "has=1" >> $GITHUB_OUTPUT; else echo "No keys in this home yet - nothing deployed."; fi
+      - uses: actions/checkout@v4
+        if: steps.keys.outputs.has == '1'
+      - uses: actions/setup-node@v4
+        if: steps.keys.outputs.has == '1'
+        with: { node-version: "22" }
+      - name: Install
+        if: steps.keys.outputs.has == '1'
+        run: npm ci --no-audit --no-fund
+      - name: Relay rules tests
+        if: steps.keys.outputs.has == '1'
+        run: node --test test/logic.test.mjs
+      - name: workers.dev address
+        if: steps.keys.outputs.has == '1'
+        run: |
+          python3 - <<'EOF'
+          import json, os, random, urllib.request, urllib.error
+          A, T = os.environ["CLOUDFLARE_ACCOUNT_ID"].strip(), os.environ["CLOUDFLARE_API_TOKEN"].strip()
+          def cf(method, body=None):
+              req = urllib.request.Request(f"https://api.cloudflare.com/client/v4/accounts/{A}/workers/subdomain", method=method,
+                  data=json.dumps(body).encode() if body else None, headers={"Authorization": "Bearer " + T, "Content-Type": "application/json"})
+              try:
+                  with urllib.request.urlopen(req, timeout=30) as r: return json.load(r)
+              except urllib.error.HTTPError as e: return json.loads(e.read().decode() or "{}")
+          sub = (cf("GET").get("result") or {}).get("subdomain")
+          if not sub:
+              for name in ["restalker", "restalker-relay", "restalker-" + "".join(random.choice("abcdefghjkmnpqrstuvwxyz23456789") for _ in range(5))]:
+                  r = cf("PUT", {"subdomain": name})
+                  print("try", name, "->", r.get("success"), [e.get("message") for e in r.get("errors", [])])
+                  if r.get("success"): sub = name; break
+          if not sub: raise SystemExit("no workers.dev address could be made")
+          print("workers.dev address:", sub)
+          open(os.environ["GITHUB_ENV"], "a").write(f"BASE=https://restalker-relay.{sub}.workers.dev\n")
+          EOF
+      - name: Discord server (channels, roles, intro messages)
+        if: steps.keys.outputs.has == '1'
+        run: python3 discord_setup.py ../mobile/catalog.json src/discord.json
+      - name: Deploy the relay
+        if: steps.keys.outputs.has == '1'
+        run: npx wrangler deploy
+      - name: The relay's secrets
+        if: steps.keys.outputs.has == '1'
+        run: |
+          python3 -c "import json,os; json.dump({k: os.environ[k].strip() for k in ['DISCORD_BOT_TOKEN','DISCORD_PUBLIC_KEY','DISCORD_APP_ID','DIGEST_TOPIC'] if os.environ.get(k, '').strip()}, open('/tmp/s.json','w'))"
+          npx wrangler secret bulk /tmp/s.json; rm -f /tmp/s.json
+      - name: The relay answers
+        if: steps.keys.outputs.has == '1'
+        run: |
+          for i in $(seq 1 20); do r=$(curl -s -m 15 "$BASE/v1/stats" || true); echo "$r" | grep -q '"ok":true' && break; sleep 6; done
+          echo "$BASE/v1/stats -> $r"
+          echo "$r" | grep -q '"discord":true'
+      - name: The permanent download address forwards to the current file
+        if: steps.keys.outputs.has == '1'
+        run: |
+          r=$(curl -s -m 15 -o /dev/null -w "%{http_code} %{redirect_url}" "$BASE/dl/pc"); echo "$BASE/dl/pc -> $r"
+          echo "$r" | grep -q '^302 https://raw.githubusercontent.com/.*/releases/Restalker-PC.zip$'
+          n=$(curl -s -m 60 -L -o /tmp/pc.zip -w "%{http_code} %{size_download}" "$BASE/dl/pc"); echo "followed: $n"
+          echo "$n" | grep -q '^200 ' && [ "$(stat -c %s /tmp/pc.zip)" -gt 500000 ]
+          r=$(curl -s -m 15 -o /dev/null -w "%{http_code} %{redirect_url}" "$BASE/dl/pc/update"); echo "$BASE/dl/pc/update -> $r"
+          echo "$r" | grep -q '^302 https://raw.githubusercontent.com/.*_update.zip$'
+          [ "$(curl -s -m 15 -o /dev/null -w '%{http_code}' "$BASE/dl/nothing")" = "404" ]
+          # 1.1.20 / v173: the home's files by the relay's own address (the apps' second way to them)
+          n=$(curl -s -m 60 -L -o /tmp/cat.json -w "%{http_code}" "$BASE/dl/data/mobile/catalog.json"); echo "$BASE/dl/data/mobile/catalog.json followed: $n"
+          [ "$n" = "200" ] && python3 -c "import json; assert len(json.load(open('/tmp/cat.json'))['products']) > 10"
+          [ "$(curl -s -m 15 -o /dev/null -w '%{http_code}' "$BASE/dl/data/README.md")" = "404" ]
+      - name: The held-open connection works on the live relay
+        if: steps.keys.outputs.has == '1'
+        run: node ../tools/relay_live_check.mjs "$BASE"
+      - name: Slash commands and the interactions address
+        if: steps.keys.outputs.has == '1'
+        run: python3 discord_setup.py ../mobile/catalog.json src/discord.json "$BASE"
+      - name: Live check (the crowd read runs every minute)
+        if: steps.keys.outputs.has == '1'
+        run: |
+          sleep 75
+          curl -s -m 15 "$BASE/v1/stats?log" | python3 -m json.tool

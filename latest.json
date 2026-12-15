@@ -1,0 +1,7 @@
+{
+ "version": "v173",
+ "url": "https://raw.githubusercontent.com/Restalker-app/app/main/releases/restalker_v173_update.zip",
+ "sha256": "a7dd76037bb6fa0bea9bc36aee466dd46c4aa566bdb34f2c98e5e0f20f4ac3d2",
+ "size": 924266,
+ "notes": "v173: Restalker has a new home on the web (github.com/Restalker-app). Every file the program reads from it - its updates, the central product list, the phone app's news - now has a second address, Restalker's own permanent one, which is used by itself when the first does not answer. So the home can move again without a new version. Nothing else changed in this version."
+}

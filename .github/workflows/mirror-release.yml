@@ -1,0 +1,34 @@
+# Puts a version of the phone app that was built and signed at the project's earlier home into this home's releases - the very
+# same file: its fingerprint must be the one mobile/beta.json names. (Used once at the move; later versions are built here.)
+name: mirror-release
+on:
+  workflow_dispatch:
+    inputs:
+      version: { description: "the version, e.g. 1.1.20", required: true }
+      from: { description: "address of the signed .apk", required: true }
+      sha256: { description: "its fingerprint", required: true }
+permissions:
+  contents: write
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: main }
+      - name: Fetch, check, release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VER: ${{ inputs.version }}
+          FROM: ${{ inputs.from }}
+          SHA: ${{ inputs.sha256 }}
+        run: |
+          set -e
+          echo "$VER" | grep -Eq '^[0-9]{1,3}(\.[0-9]{1,3}){0,2}$'
+          echo "$FROM" | grep -Eq '^https://github\.com/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+/releases/download/mobile-v[0-9.]+/restalker-mobile-[0-9.]+\.apk$'
+          F="restalker-mobile-$VER.apk"
+          curl -sSL --retry 3 -o "$F" "$FROM"
+          echo "$SHA  $F" | sha256sum -c -
+          if gh release view "mobile-v$VER" >/dev/null 2>&1; then echo "mobile-v$VER is already here."; exit 0; fi
+          python3 android/ci/release_body.py "$VER" > /tmp/body.md 2>/dev/null || echo "Restalker Mobile $VER" > /tmp/body.md
+          gh release create "mobile-v$VER" "$F" --target main --title "Restalker Mobile $VER" --notes-file /tmp/body.md --latest
+          echo "RELEASED mobile-v$VER ($(stat -c %s "$F") bytes)"

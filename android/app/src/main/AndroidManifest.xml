@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- 1.0.7: three more permissions (installing its own updates, asking to be let off battery saving) are in the GitHub edition
+         only: src/debug and src/release AndroidManifest.xml. The Google Play edition has none of them. -->
+
+    <!-- 1.0.6: may ask whether the ntfy app is on this phone (then ntfy shows the linked PC's alerts and this app does not repeat them) -->
+    <queries>
+        <package android:name="io.heckel.ntfy" />
+        <!-- 1.1.19: the tracker apps Restalker names itself (Settings shows the ones that are installed) -->
+        <package android:name="com.trackalacker.app" />
+        <package android:name="com.pricklyfish.hotstock" />
+    </queries>
+
+    <application
+        android:name=".RkApp"
+        android:allowBackup="false"
+        android:icon="@drawable/ic_launcher"
+        android:roundIcon="@drawable/ic_launcher"
+        android:label="Restalker"
+        android:supportsRtl="true"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+
+        <activity
+            android:name=".ui.MainActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
+        <!-- 1.1.13 (Play Console, 2026-12-01: "Remove resizability and orientation restrictions in your app to support large screen
+             devices"): the only restriction in the app came with the QR scanner's own screen, which its library fixes to landscape.
+             It now follows the device like every other screen (tablets, foldables, split screen). -->
+        <activity
+            android:name="com.journeyapps.barcodescanner.CaptureActivity"
+            android:screenOrientation="unspecified"
+            android:resizeableActivity="true"
+            tools:replace="android:screenOrientation" />
+
+        <activity
+            android:name=".ui.BrowserActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden" />
+
+        <service
+            android:name=".WatchService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Watches the store product pages the user chose for restocks and buys them when the user set them to buy." />
+        </service>
+
+        <!-- 1.1.8: hears the alerts of the tracker apps the user chose (the user switches it on in Android's own "Notification access") -->
+        <service
+            android:name=".TrackerListener"
+            android:exported="true"
+            android:label="Restalker: restock alerts of your tracker apps"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
+        <receiver android:name=".ActionReceiver" android:exported="false" />
+        <receiver android:name=".StandbyAlarm" android:exported="false" />
+
+        <receiver android:name=".BootReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>
