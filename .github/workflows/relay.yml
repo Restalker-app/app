@@ -25,13 +25,12 @@ jobs:
       run:
         working-directory: relay
     steps:
+      - uses: actions/checkout@v4
       - name: Does this home have its keys yet
         id: keys
         env:
           K: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: if [ -n "$K" ]; then echo "has=1" >> $GITHUB_OUTPUT; else echo "No keys in this home yet - nothing deployed."; fi
-      - uses: actions/checkout@v4
-        if: steps.keys.outputs.has == '1'
       - uses: actions/setup-node@v4
         if: steps.keys.outputs.has == '1'
         with: { node-version: "22" }
