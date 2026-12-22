@@ -554,7 +554,7 @@ class MainActivity : ComponentActivity() {
         val scrolled by remember { derivedStateOf { listAt.firstVisibleItemIndex >= 4 } }
         val upScope = rememberCoroutineScope()
         Box(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize().testTag("list"), state = listAt, contentPadding = PaddingValues(bottom = 24.dp)) {
+        LazyColumn(Modifier.fillMaxSize().testTag("list"), state = listAt, contentPadding = PaddingValues(bottom = 64.dp)) {
             item {
                 Column(Modifier.fillMaxWidth().background(Look.Navy).padding(start = 20.dp, end = 16.dp, top = 18.dp, bottom = 20.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -841,7 +841,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        if (scrolled) FilledIconButton(onClick = { upScope.launch { listAt.scrollToItem(0) } }, modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp).size(48.dp).testTag("to-top"),
+        if (scrolled) FilledIconButton(onClick = { upScope.launch { listAt.scrollToItem(0) } }, modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp).size(44.dp).testTag("to-top"),
             colors = IconButtonDefaults.filledIconButtonColors(containerColor = Look.Navy, contentColor = Color.White)) { Icon(Icons.Filled.KeyboardArrowUp, contentDescription = "Back to the top") }
         }
     }

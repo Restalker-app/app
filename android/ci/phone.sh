@@ -247,7 +247,11 @@ if [ "$EDITION" = "play" ] && [ -f apk/outputs/apk/play/app-play.apk ]; then
     adb shell svc wifi disable; adb shell svc data disable; adb shell cmd connectivity airplane-mode enable 2>/dev/null || true; sleep 3
     adb shell monkey -p $P -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; sleep 20
     if adb shell pidof $P >/dev/null 2>&1; then echo "packed app: started and running"; else echo "THE PACKED APP DID NOT STAY RUNNING"; fail=1; fi
+    # (1.1.21: the same false alarm for the fourth time - the tool pulls the phone's own status bar down, taps the CLOCK there, may not open
+    #  the clock app, and the phone then has no window to give the next tap to. The status bar can not be pulled down during this test.)
+    adb shell cmd statusbar disable-for-setup true 2>/dev/null || true
     adb shell monkey -p $P --pct-syskeys 0 --pct-appswitch 5 --throttle 120 -s 777 -v 2500 > monkey_packed.txt 2>&1
+    adb shell cmd statusbar disable-for-setup false 2>/dev/null || true
     tail -3 monkey_packed.txt
     adb logcat -d -v time > packed_logcat.txt 2>/dev/null || true
     if grep -A4 "FATAL EXCEPTION" packed_logcat.txt | grep -q "Process: $P" || grep -q "CRASH: $P\|ANR in $P" monkey_packed.txt; then
