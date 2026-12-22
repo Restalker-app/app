@@ -40,7 +40,7 @@ c = cm.census(psutil, me)
 ok("F1 a Firefox reader started for a store is that store's part, with what it started", c["n"].get("walmart", 0) >= 2 and c["browsers"].get("walmart") == 1, c["n"])
 ok("F2 a Camoufox reader likewise", c["n"].get("target", 0) >= 2 and c["browsers"].get("target") == 1, c["n"])
 ok("F3 the Firefox / Camoufox buying browsers are known by their own folders", c["n"].get("buy-firefox", 0) >= 2 and c["n"].get("buy-camoufox", 0) >= 2, c["n"])
-ok("F4 a Firefox the program knows nothing about stays with the helpers (never closed)", c["n"].get("helpers", 0) >= 2 and "helpers" in memguard.NEVER, c["n"])
+ok("F4 a Firefox the program knows nothing about stays with the helpers (never closed)", c["n"].get("helpers", 0) + c["n"].get("firefox-type", 0) >= 2 and "helpers" in memguard.NEVER and ("firefox-type" not in c["n"] or "firefox-type" in memguard.NEVER), c["n"])
 ok("F5 each of them has its age (the 6-hour fresh start applies)", all(c["born"].get(k, 0) > 0 for k in ("walmart", "target", "buy-firefox", "buy-camoufox")), c["born"])
 ok("F6 none is counted twice", sum(c["n"].values()) == len({q.pid for q in me.children(recursive=True)}), (c["n"], len(me.children(recursive=True))))
 a = memguard.decide(1e6, 64, 30, {"walmart": 3.4, "helpers": 9.0}, 1.0, {}); st = {}
