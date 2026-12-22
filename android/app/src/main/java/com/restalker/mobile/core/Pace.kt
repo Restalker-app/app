@@ -10,6 +10,12 @@ package com.restalker.mobile.core
  * (its robot check) -> the gap grows by STEP_MS for good. Accepted for a whole day without a refusal -> ONE try at STEP_MS less;
  * that try refused within a day -> back, and no faster try for a week. The gap is kept across restarts and updates.
  * A tracker's, your PC's or another Restalker's signal is never held back by it. Pure: CoreTests.
+ *
+ * 1.1.21 (the owner's phones and tablet stood at 45-75 s for days: every refusal made the gap longer "for good", one step back took a
+ * whole clean day, and one refusal after such a try blocked the next for a week): the gap goes BACK, in one go, to the last one Amazon
+ * accepted for a whole day (at first START_MS) after BACK_MS without a refusal. Refused again within that time after the return: the
+ * next return waits twice as long (BACK_MAX_MS at most). It is never longer than MAX_MS. A refusal is still respected: the quiet time
+ * after one (ListLadder) is unchanged, and nothing here asks Amazon while it stands.
  */
 class AmzPace(private val now: () -> Long, saved: String? = null) {
     var gapMs = START_MS; private set
@@ -18,11 +24,15 @@ class AmzPace(private val now: () -> Long, saved: String? = null) {
     var holdUntil = 0L; private set        // no shorter gap is tried before this
     var refusals = 0L; private set
     var steps = ArrayDeque<String>(); private set
+    /** 1.1.21: the last gap Amazon accepted for a whole day, and how long an accepted run must be before the gap returns to it. */
+    var goodMs = START_MS; private set
+    var backMs = BACK_MS; private set
 
     init {
         MiniJson.obj(saved ?: "")?.let { m ->
             gapMs = (m["gap"].asLong() ?: START_MS).coerceIn(MIN_MS, MAX_MS); okSince = m["ok"].asLong() ?: 0L; triedAt = m["tried"].asLong() ?: 0L
             holdUntil = m["hold"].asLong() ?: 0L; refusals = m["n"].asLong() ?: 0L
+            goodMs = (m["good"].asLong() ?: START_MS).coerceIn(MIN_MS, MAX_MS); backMs = (m["back"].asLong() ?: BACK_MS).coerceIn(BACK_MS, BACK_MAX_MS)
             m["steps"].asList().mapNotNull { it.asStr() }.takeLast(KEEP).forEach { steps.addLast(it) }
             // 1.1.18 (the owner's phones stood at 180 s: 1.1.16 made the gap longer at every ROBOT answer, which had nothing to do
             // with the pace - refused at every gap from 10 to 180 s alike): a gap that grew that way starts again, once
@@ -36,14 +46,21 @@ class AmzPace(private val now: () -> Long, saved: String? = null) {
             if ((m["v"].asLong() ?: 0L) < 18L && gapMs > START_MS) { note("1.1.18: the gap had grown to ${gapMs / 1000} s by robot answers - back to ${START_MS / 1000} s (from now on only Amazon's \"busy\" makes it longer)"); gapMs = START_MS; holdUntil = 0L; triedAt = 0L; okSince = now() }
         }
     }
+    init {
+        if ((MiniJson.obj(saved ?: "")?.get("v").asLong() ?: 21L) < 21L && gapMs > START_MS) {
+            note("1.1.21: the gap had grown to ${gapMs / 1000} s and could only go back a step a day - back to ${START_MS / 1000} s"); gapMs = START_MS; holdUntil = 0L; okSince = now(); triedAt = 0L }
+    }
     private fun note(what: String) { steps.addLast(java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.US).format(java.util.Date(now())) + " " + what); while (steps.size > KEEP) steps.removeFirst() }
 
     /** Amazon refused a question (robot check / "slow down"). -> true when the gap changed. */
     fun refused(): Boolean {
         val t = now(); refusals++
-        val afterTry = triedAt > 0 && t - triedAt < DAY_MS
         val was = gapMs
-        gapMs = (gapMs + STEP_MS).coerceAtMost(MAX_MS)
+        val afterTry = triedAt > 0 && t - triedAt < DAY_MS && was < goodMs
+        // (refused soon after the return to the good gap: the next return waits twice as long - refused later: it starts small again)
+        if (triedAt > 0 && was == goodMs && t - triedAt < backMs) backMs = (backMs * 2).coerceAtMost(BACK_MAX_MS)
+        else if (was == goodMs) backMs = BACK_MS
+        gapMs = if (afterTry) goodMs else (gapMs + STEP_MS).coerceAtMost(MAX_MS)
         if (afterTry) { holdUntil = t + WEEK_MS; note("refused ${(t - triedAt) / 60_000} min after trying ${was / 1000} s - back to ${gapMs / 1000} s, no faster try for a week") }
         else note("refused at ${was / 1000} s - now ${gapMs / 1000} s")
         okSince = t; triedAt = 0L
@@ -53,15 +70,23 @@ class AmzPace(private val now: () -> Long, saved: String? = null) {
     fun ok(): Boolean {
         val t = now()
         if (okSince == 0L) { okSince = t; return false }
+        if (gapMs > goodMs) {
+            if (t - okSince < backMs) return false
+            val from = gapMs
+            gapMs = goodMs; triedAt = t; okSince = t
+            note("accepted for ${backMs / 60_000} min at ${from / 1000} s - back to ${goodMs / 1000} s")
+            return true
+        }
+        if (t - okSince >= DAY_MS) { goodMs = gapMs; backMs = BACK_MS }
         if (t - okSince < DAY_MS || t < holdUntil || gapMs <= MIN_MS) return false
         val was = gapMs
         gapMs = (gapMs - STEP_MS).coerceAtLeast(MIN_MS); triedAt = t; okSince = t
         note("accepted for a day at ${was / 1000} s - trying ${gapMs / 1000} s")
         return true
     }
-    fun save(): String = MiniJson.write(linkedMapOf<String, Any?>("gap" to gapMs, "ok" to okSince, "tried" to triedAt, "hold" to holdUntil, "n" to refusals, "v" to 19L, "steps" to steps.toList()))
+    fun save(): String = MiniJson.write(linkedMapOf<String, Any?>("gap" to gapMs, "ok" to okSince, "tried" to triedAt, "hold" to holdUntil, "n" to refusals, "good" to goodMs, "back" to backMs, "v" to 21L, "steps" to steps.toList()))
     fun text(): String = "Amazon's pace (1.1.16) - one step slower when Amazon says \"busy\", or shows its robot check and no fresh watching identity helps (1.1.18): this phone asks Amazon at most once every ${gapMs / 1000} s (it starts at ${START_MS / 1000} s; " +
-        "${STEP_MS / 1000} s slower each time Amazon says busy, one try ${STEP_MS / 1000} s faster after a day without one); slowed $refusals time(s)" +
+        "${STEP_MS / 1000} s slower each time Amazon says busy, back to ${goodMs / 1000} s after ${backMs / 60_000} min without one, one try ${STEP_MS / 1000} s faster after a day); slowed $refusals time(s)" +
         (if (now() < holdUntil) "; no faster try before " + java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.US).format(java.util.Date(holdUntil)) else "") +
         (if (steps.isEmpty()) "; no step yet" else "; steps: " + steps.toList().takeLast(8).joinToString(" | "))
 
@@ -69,7 +94,9 @@ class AmzPace(private val now: () -> Long, saved: String? = null) {
         const val START_MS = 10_000L
         const val STEP_MS = 5_000L
         const val MIN_MS = 5_000L
-        const val MAX_MS = 180_000L
+        const val MAX_MS = 60_000L
+        const val BACK_MS = 30 * 60_000L
+        const val BACK_MAX_MS = 12 * 3_600_000L
         const val DAY_MS = 24 * 3_600_000L
         const val WEEK_MS = 7 * DAY_MS
         const val KEEP = 30

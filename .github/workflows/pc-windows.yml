@@ -11,7 +11,7 @@ on:
   # (a work branch: the test runs when the test itself or the copy under test changes there - never on main, where nothing is tested again)
   push:
     branches-ignore: [main]
-    paths: ["tools/pc_win_test.py", ".github/workflows/pc-windows.yml", "releases/pc_test.zip"]
+    paths: ["tools/pc_win_test.py", "tools/pc_win_keeper_test.py", ".github/workflows/pc-windows.yml", "releases/pc_test.zip"]
 permissions:
   contents: read
 jobs:
@@ -39,5 +39,24 @@ jobs:
           set Z=${{ github.event.inputs.zip }}
           if "%Z%"=="" set Z=pc_test.zip
           py tools\pc_win_test.py "%RUNNER_TEMP%\rk" "releases\%Z%"
+          echo test ended with %ERRORLEVEL%
+          exit /b 0
+  # v174: Start again and Close by the helper beside the program, 10 times each, half of them while the program is frozen
+  keeper:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: What a new user installs
+        shell: cmd
+        run: |
+          py -m pip install --upgrade --disable-pip-version-check flask pyyaml requests beautifulsoup4 playwright psutil pillow
+          py -m playwright install chromium
+      - name: Start again and Close, ten times each
+        shell: cmd
+        run: |
+          set Z=${{ github.event.inputs.zip }}
+          if "%Z%"=="" set Z=pc_test.zip
+          py tools\pc_win_keeper_test.py "%RUNNER_TEMP%\rk" "releases\%Z%"
           echo test ended with %ERRORLEVEL%
           exit /b 0

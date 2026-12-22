@@ -316,7 +316,8 @@ class Engine(private val store: Store, private val page: Page, private val alert
         // 1.1.16: the data limit (Settings). While it is slowing the looks down, products set to Buy come first, then the ones
         // with a cap, then the ones without
         val limitedNow = budget.limited()
-        fun weight(p: Product): Long = if (!limitedNow && !refusedWait) 1L else if (p.buy && p.cap > 0) 1L else if (p.cap > 0) 2L else 4L
+        // (1.1.21: ... and older sets less often than new ones - core/Shares.kt)
+        fun weight(p: Product): Long = Shares.factor(p, now()) * (if (!limitedNow && !refusedWait) 1L else if (p.buy && p.cap > 0) 1L else if (p.cap > 0) 2L else 4L)
         // 1.1.9: the light look (core/ListLook.kt). While it works, a product's turn is one small question to Amazon's offers list; its
         // whole page is opened only when the list shows an offer that could be bought, and every PAGE_EVERY_MS as a backstop.
         val light = lightOn()
@@ -464,6 +465,9 @@ class Engine(private val store: Store, private val page: Page, private val alert
                 // (a store with a quick check reads all its products in one small request: its page is opened for a first reading
                 //  only when that check has had its time and the row is still empty)
                 if (StoreLight.supports(key) && now() - firstFrom < FIRST_QUICK_HEAD_MS) continue
+                // 1.1.21: Best Buy refuses its product pages to an app's browser - a link whose number is not known (one you added
+                // yourself; the central list carries every number now) is tried twice, then once a day - not all day long
+                if (key == "bestbuy" && lightId(l.store, l.url) == null && (firstTried[k]?.first ?: 0) >= 2 && now() - (firstTried[k]?.second ?: 0L) < 24 * 3_600_000L) continue
                 firstNote(k); firstAny = now(); firstDone++
                 storeLook(q, l, null, quiet = true)
                 return true
@@ -918,6 +922,38 @@ class Engine(private val store: Store, private val page: Page, private val alert
         // first - it showed another seller's $679.99 - and the page with Amazon as the seller only after it): the straight way does
         // not depend on the quick look any more. It is asked at the same moment when it works; when Amazon refuses it, the page
         // with Amazon as the seller is opened all the same, first.
+        // 1.1.21 (the owner's phones, 2026-12-18/19: 7 of 7 tracker alerts lost - the page with Amazon as the seller needed 4.4-17.7 s to
+        // answer, while your account's own small offers list answers in 0.4-0.7 s): that small question is put FIRST, in your signed-in
+        // browser. It shows Amazon's own offer at or under the cap -> its Buy Now address is opened that moment (the checkout page's own
+        // checks - product, price, seller, cap - are what they always were). Anything else: the page, as before, at most FAST_MS later.
+        var fastWords = ""
+        // (only for a product this device may BUY now: the signed-in browser is never used just to watch)
+        if (amazonHint && page.canPeek() && store.product(p.id)?.let { canAutoBuy(it) && !it.inProgress } == true && !s().practice) {
+            val f0 = now()
+            val r = try { meter.run("list looks") { ListLook.read(page.peek(ListLook.listUrl(az(p).asin), FAST_MS)) } } catch (e: Exception) { null }
+            lastAny = now()
+            val v = if (r != null && r.ok) ListLook.verdict(r, p.alertCap) else null
+            val oid = if (v != null && v.kind == ListLook.Kind.AMAZON) ListLook.amazonOid(r!!.offers, v.price) else null
+            fastWords = "your account's list ${if (v == null) "gave no answer" else if (v.kind == ListLook.Kind.AMAZON) "showed AMAZON'S OWN offer" else "showed no offer of Amazon's under your cap"} after ${tenths(now() - f0)}; "
+            fastLooks++
+            val b = store.product(p.id)
+            if (oid != null && b != null) {
+                fastHits++
+                offerIds[p.asin] = Triple(oid, v!!.price ?: 0.0, now())
+                val pr = v.price
+                if (pr != null && pr <= b.cap + 0.001 && !b.purchased && !b.attempted && !b.inProgress && canAutoBuy(b) && !s().practice && directDone[p.asin] != oid) {
+                    directDone[p.asin] = oid
+                    alertTimes.addLast(stamp(f0) + " ${p.label} ($tip): " + (if (at in 1..f0) "first action ${f0 - at} ms after the alert; " else "") + fastWords + "its Buy Now address was opened ${tenths(now() - (if (at in 1..f0) at else f0))} after the alert")
+                    while (alertTimes.size > 12) alertTimes.removeFirst()
+                    log("${p.label}: Amazon offers it to your account at \$${money(pr)} - buying it straight from that offer.")
+                    if (lightOn()) closeStart(p)
+                    meter.run("checkouts") { buyNow(b, pr, false, ListLook.directUrl(az(p).asin, oid)) }
+                    val a = store.product(p.id)
+                    if (a == null || a.purchased || a.attempted) return
+                    tipFor = p.id to tip
+                }
+            }
+        }
         if ((amazonHint || pageAnyway) && (peekPageIn != null || !lightOn())) {
             val t0 = now()
             val side = lightOn() && peekPageIn != null
@@ -942,7 +978,7 @@ class Engine(private val store: Store, private val page: Page, private val alert
                     ListLook.Kind.OVER -> "showed only offers over your cap" + (v.price?.let { " (from \$${money(it)})" } ?: "")
                     else -> "showed no offer" } } + " after ${tenths(sr.second)}"
             }
-            alertTimes.addLast(stamp(t0) + " ${p.label} ($tip): " + (if (at in 1..t0) "first action ${t0 - at} ms after the alert; " else "") +
+            alertTimes.addLast(stamp(t0) + " ${p.label} ($tip): " + (if (at in 1..t0) "first action ${t0 - at} ms after the alert; " else "") + fastWords +
                 "the page answered after ${tenths(tPage - t0)}; Amazon's offers list, asked at the same moment, $listWords" +
                 (a?.let { if (it.purchased || it.attempted) " - ORDERED" else if (it.buyable) " - buyable" else " - not buyable (${it.status.take(60)})" } ?: ""))
             while (alertTimes.size > 12) alertTimes.removeFirst()
@@ -1103,6 +1139,8 @@ class Engine(private val store: Store, private val page: Page, private val alert
         }
     }
     private val directDone = HashMap<String, String>()
+    @Volatile var fastLooks = 0; private set
+    @Volatile var fastHits = 0; private set
 
     /** 1.1.15 (owner, 2026-12-05: Amazon had refused this phone's quick look for two days "and the app never told"): Amazon answers
      *  the quick look with its robot check. You are told - at most every REFUSED_TELL_MS - and a tap opens that very page in the
@@ -2638,6 +2676,7 @@ class Engine(private val store: Store, private val page: Page, private val alert
         const val FRESH_GAP_MS = 20_000L
         const val PUBLIC_MISSES = 3                       // 1.1.18: looks by the signed-in browser that did not have the offer the watching one saw
         const val PUBLIC_ASK_MS = 30_000L
+        const val FAST_MS = 2_500L                         // 1.1.21: the most the first small question after an alert may take
         fun floorMs(tier: String): Long = if (tier == "low") 10 * 60_000L else 5 * 60_000L      // 1.1.17: see step()
         /** 1.1.19: how often a whole page goes out at least while the quick look does not work - what the data limit pays for.
          *  [bytes] / [n]: what this phone's page looks have cost so far (under 3 of them: PAGE_KB). */

@@ -4411,22 +4411,30 @@ object CoreTests {
             println("    298: pages in 125 min: $pages (lists ${w.amz.peeks}); set to Buy: bought=${b.said.bought.size}")
             pages in 1..3 && w.amz.peeks >= 60 && w.said.restocks == listOf(C) && b.said.bought.size == 1
         }
-        t("299_amazons_pace_five_seconds_slower_when_refused_one_try_faster_after_a_day_and_a_week_when_that_fails") {
+        t("299_amazons_pace_five_seconds_slower_when_refused_back_to_the_accepted_one_after_half_an_hour") {
             var t = 1_800_000_000_000L
             val p = AmzPace({ t })
             val start = p.gapMs == 10_000L
             p.ok(); t += 3_600_000L
             val r1 = p.refused() && p.gapMs == 15_000L
             p.refused(); val r2 = p.gapMs == 20_000L
-            t += 23 * 3_600_000L; val notYet = !p.ok() && p.gapMs == 20_000L                    // not a whole day yet
-            t += 2 * 3_600_000L; val faster = p.ok() && p.gapMs == 15_000L                       // a day without a refusal: one try, 5 s faster
-            t += 3_600_000L; p.refused()                                                         // that try is refused within the day: back, and a week's rest
-            val back = p.gapMs == 20_000L
-            t += 3 * AmzPace.DAY_MS; val held = !p.ok() && p.gapMs == 20_000L
-            t += 5 * AmzPace.DAY_MS; val again = p.ok() && p.gapMs == 15_000L                    // the week is over: tried again
-            t += 2 * AmzPace.DAY_MS; val more = p.ok() && p.gapMs == 10_000L                     // it held for a day: the next step
-            val kept = AmzPace({ t }, p.save()).let { it.gapMs == 10_000L && it.refusals == 3L && it.text().contains("at most once every 10 s") }
-            repeat(60) { p.refused() }; val capped = p.gapMs == AmzPace.MAX_MS
+            // 1.1.21: half an hour without a refusal -> back to the gap Amazon last accepted for a day, in one go (until 1.1.20: 5 s a day)
+            t += 20 * 60_000L; val notYet = !p.ok() && p.gapMs == 20_000L
+            t += 11 * 60_000L; val faster = p.ok() && p.gapMs == 10_000L
+            // refused again soon after that: the next return waits twice as long - and twice as long again
+            t += 60_000L; p.refused(); val back = p.gapMs == 15_000L
+            t += 40 * 60_000L; val held = !p.ok() && p.gapMs == 15_000L
+            t += 21 * 60_000L; val again = p.ok() && p.gapMs == 10_000L && p.backMs == 60 * 60_000L
+            // a whole day at that gap: one try 5 s faster; refused within the day -> straight back, no faster try for a week
+            t += AmzPace.DAY_MS + 1; val more0 = p.ok() && p.gapMs == 5_000L && p.backMs == AmzPace.BACK_MS
+            t += 3_600_000L; p.refused(); val more1 = p.gapMs == 10_000L
+            t += 3 * AmzPace.DAY_MS; val more2 = !p.ok() && p.gapMs == 10_000L
+            t += 5 * AmzPace.DAY_MS; val more = more0 && more1 && more2 && p.ok() && p.gapMs == 5_000L
+            val kept = AmzPace({ t }, p.save()).let { it.gapMs == 5_000L && it.refusals == 4L && it.goodMs == 10_000L && it.text().contains("at most once every 5 s") }
+            repeat(60) { p.refused() }; val capped = p.gapMs == AmzPace.MAX_MS && AmzPace.MAX_MS == 60_000L
+            // the owner's tablet: 75 s, no faster try before the 24th -> starts again at 10 s, once
+            val old = AmzPace({ t }, "{\"gap\":75000,\"ok\":${t - 1000},\"hold\":${t + 3 * AmzPace.DAY_MS},\"n\":139,\"v\":19}"); val freed = old.gapMs == 10_000L && old.holdUntil == 0L && old.refusals == 139L
+            val oncePer = AmzPace({ t }, "{\"gap\":20000,\"v\":21}").gapMs == 20_000L
             // in the engine: Amazon refuses the quick look -> the gap grows, it is written down, and it is still there after a restart
             val w = World(); w.mode = "solo"; w.amz.peekOn = true; w.add("B0TEST0001", 50.0, false, stock = false)
             w.runFor(3 * 60_000L)
@@ -4437,8 +4445,8 @@ object CoreTests {
             w.amz.lists.remove("B0TEST0001"); w.add("B0TEST0002", 50.0, false, stock = false); w.add("B0TEST0003", 50.0, false, stock = false)
             w.engine.send(Engine.Cmd.StoreOpened("amazon")); val n0 = w.amz.asks.size; w.runFor(20 * 60_000L)
             val gaps = w.amz.asks.drop(n0 + 1).zipWithNext().all { (x, y) -> y - x >= 11_000L }
-            println("    299: $start $r1 $r2 $notYet $faster $back $held $again $more $kept $capped engine=$inEngine gaps=$gaps")
-            start && r1 && r2 && notYet && faster && back && held && again && more && kept && capped && inEngine && gaps
+            println("    299: $start $r1 $r2 $notYet $faster $back $held $again $more $kept $capped $freed $oncePer engine=$inEngine gaps=$gaps")
+            start && r1 && r2 && notYet && faster && back && held && again && more && kept && capped && freed && oncePer && inEngine && gaps
         }
         t("300_the_data_limit_holds_the_apps_own_looks_and_never_a_signal") {
             var t = 1_800_000_000_000L
@@ -4571,8 +4579,8 @@ object CoreTests {
             val c0 = c.clock.t; e.send(Engine.Cmd.Tracker("B0TEST0001", "TrackaLacker", 45.0))
             g = 0; end = c.clock.t + Engine.CLOSE_FOR_MS; while (c.clock.t < end && g++ < 100_000) e.step()
             val cl = c.amz.peeked.filter { it.second >= c0 }.map { it.second }
-            val closePaced = e.pace.gapMs == AmzPace.START_MS && cl.size in 16..31 && cl.zipWithNext().all { (a, b) -> b - a >= Engine.LIGHT_GAP_MS - 500 } &&
-                AmzPace({ c.clock.t }, c.store.readFile("amz_pace.json")).gapMs == AmzPace.START_MS && AmzPace({ 0L }, "{\"gap\":20000,\"v\":18}").gapMs == 20_000L   // (once: a gap learned by 1.1.18 is kept)
+            val closePaced = e.pace.gapMs == AmzPace.START_MS && cl.size in 16..31 && cl.drop(1).zipWithNext().all { (a, b) -> b - a >= Engine.LIGHT_GAP_MS - 500 } &&
+                AmzPace({ c.clock.t }, c.store.readFile("amz_pace.json")).gapMs == AmzPace.START_MS && AmzPace({ 0L }, "{\"gap\":20000,\"v\":21}").gapMs == 20_000L   // (once)
             println("    305: floor=$floor (looks ${looks.map { it.size }}, longest wait ${worst / 60_000} min) bigWait=$bigWait orders=$orders (idle $idle, after a try $after) closePaced=$closePaced (${cl.size} looks, gap ${e.pace.gapMs / 1000} s)")
             floor && bigWait && orders && closePaced
         }
