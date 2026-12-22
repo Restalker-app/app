@@ -44,6 +44,6 @@ say("4 the check itself breaks: that is a fault too (told, not swallowed)", r an
 report.auto_on = lambda: False; report.HEALTH = lambda: ["x"]; n = len(sent)
 report.health_once(now=t0 + 40 * 3600, put=put)
 say("5 automatic reports switched off by you: nothing is sent", len(sent) == n)
-say("6 the report puts this PC's own facts and the health first, and the raw parts are cut", "--- this PC (v163) ---" in src and "--- health (v163" in src and "recon.report(60_000)" in src and "rows[-20:]" in src
-    and src.index("--- this PC (v163) ---") < src.index("--- file versions"))
+say("6 the report puts this PC's own facts and the health first, and the raw parts are cut", "--- this PC ---" in src and "--- health (v163" in src and "recon.report(60_000)" in src and "rows[-20:]" in src
+    and src.index("--- this PC ---") < src.index("--- file versions"))
 print(f"\n{sum(out)} of {len(out)} passed"); sys.exit(0 if all(out) else 1)

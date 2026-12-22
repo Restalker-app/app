@@ -2,9 +2,9 @@
 
 Every version that was released to everyone, newest first, and what changed in it. (Test versions that only the owner's devices ran are not listed on their own: their changes are under the version that first brought them to everyone.)
 
-## Restalker for Windows (PC) - v173
+## Restalker for Windows (PC) - v174
 
-v173: Restalker has a new home on the web (github.com/Restalker-app). Every file the program reads from it - its updates, the central product list, the phone app's news - now has a second address, Restalker's own permanent one, which is used by itself when the first does not answer. So the home can move again without a new version. Nothing else changed in this version.
+v174: the buttons that close and restart Restalker work also when the program hangs - a small helper beside it does that and closes the black windows. Best Buy: the product is put in the cart at the first sight of a restock, with proof that it is the only one, instead of waiting for the page. All buying browsers start at the same moment, for every store and source. Two Firefox buying browsers were counted wrong and took gigabytes of memory: found, limited, restarted. Newer sets are checked more often than old ones; a product that restocks at your price gets full checks for 24 hours. New: favorites, Move to set, a line of its own for a second page of a product, a product window with the price history, watch hours, Snooze 3 h, a button back to the top. TrackaLacker and HotStock alerts are signed up for by the program itself. Fewer problem reports: one when it starts, one a day, one when it is over.
 
 The PC program updates itself; its title bar shows the version that is running.
 
