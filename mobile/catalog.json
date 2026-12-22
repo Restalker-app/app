@@ -1,6 +1,24 @@
 {
 "v": 1,
 "made": "2026-11-18",
+"kinds": [
+[
+"gift_bundle",
+"Gift Bundle"
+],
+[
+"scene_box",
+"Scene Box"
+],
+[
+"starter_kit",
+"Starter Kit"
+],
+[
+"draft_night",
+"Draft Night Box"
+]
+],
 "products": [
 {
 "a": "B07VQ2NF7D",

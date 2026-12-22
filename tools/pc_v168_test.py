@@ -105,7 +105,7 @@ phonelink.STOPPED = lambda: (_ for _ in ()).throw(RuntimeError("x"))
 check("B4 a failing question counts as 'not stopped' (a running PC is never taken for a stopped one)", phonelink._stopped() is False)
 app.STATE["stopped_all"] = True; app.STATE["running"] = False
 asrc = open(os.path.join(P, "app.py"), encoding="utf-8").read()
-check("B5 the program tells the link: stopped = Stop was pressed and it is not watching", 'phonelink.STOPPED = lambda: bool(STATE.get("stopped_all") and not STATE.get("running"))' in asrc)
+check("B5 the program tells the link: stopped = Stop was pressed and it is not watching", 'phonelink.STOPPED = lambda: bool((STATE.get("stopped_all") or STATE.get("hours_wait")) and not STATE.get("running"))' in asrc)
 phonelink.seal = real_seal; phonelink.STOPPED = None
 
 # ---------------------------------------------------------------- C: reports - a readable summary, and refused ones are tried again

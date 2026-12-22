@@ -48,7 +48,7 @@ import updater, mobile_news, crowd, app
 ok("A2 the update notes: the new home, with the permanent address behind each", updater.UPDATE_URL == home.RAW + "latest.json" and updater.BETA_URL == home.RAW + "beta.json"
    and updater.RELAY_NOTE[updater.UPDATE_URL].endswith("/dl/pc/latest.json") and updater.RELAY_NOTE[updater.BETA_URL].endswith("/dl/pc/beta.json"))
 ok("A3 the app's news and the notices: the new home", mobile_news.URL == home.RAW + "mobile/latest.json" and mobile_news.NOTICES_URL == home.RAW + "notices.json" and mobile_news.LINK_OK.startswith(home.RELEASES))
-ok("A4 help and share links: the new home", app.HELP_URL.startswith(home.SITE) and app.SHARE_URL.startswith(home.SITE))
+ok("A4 help and share links: the new home", app.HELP_URL.startswith(home.SITE) and app.SHARE_URL.startswith("https://play.google.com/store/apps/details?id=com.restalker.mobile"))
 
 # the update note: the home first, the permanent address when it fails (the program's own reader, stubbed)
 calls = []
@@ -116,6 +116,6 @@ bad = ["https://github.com/someone/app/releases/download/mobile-v1.1.20/restalke
 ok("N1 only a release of the project itself is named to the user", bool(rx) and all(re.fullmatch(rx, g) for g in good) and not any(re.fullmatch(rx, b) for b in bad), rx)
 
 # versions: every program file says v173
-ok("V1 every file is v173", app.KIT_VERSION == "v173" and home.VERSION == "v173" and all(v == "v173" for v in app.file_versions().values()), {k: v for k, v in app.file_versions().items() if v != "v173"})
+ok("V1 every file is v174", app.KIT_VERSION == "v174" and home.VERSION == "v174" and all(v == "v174" for v in app.file_versions().values()), {k: v for k, v in app.file_versions().items() if v != "v174"})
 print(f"\n{N[0]} passed, {N[1]} failed")
 sys.exit(1 if N[1] else 0)
