@@ -117,6 +117,11 @@ else
     tail -3 monkey.txt
     if grep -q "$first" monkey.txt; then echo "THE SYSTEM RESTARTED AT THE SAME TAP AGAIN"; fi
   fi
+  # 1.1.21: another program of the phone crashed (Google's own keyboard, once) and the tap tool stopped there - not Restalker: the taps once more
+  if ! grep -q "Monkey finished" monkey.txt && grep -q "CRASH: " monkey.txt && ! grep -q "CRASH: $P\|ANR in $P" monkey.txt && ! adb shell run-as $P test -s files/crash.txt 2>/dev/null; then
+    echo "(another program of the phone crashed: $(grep -m1 -o "CRASH: [^ ]*" monkey.txt) - the same taps once more)"
+    adb shell monkey -p $P --pct-syskeys 0 --pct-appswitch 5 --throttle 120 -s 4242 -v 3000 > monkey.txt 2>&1; tail -3 monkey.txt
+  fi
   if ! grep -q "Monkey finished" monkey.txt; then echo "RANDOM TAPS DID NOT FINISH (the virtual phone dropped off?)"; fail=1
     # 2.3: show why (an app crash / freeze, or the phone's own system) - the evidence file is not readable from outside the run
     grep -n -B3 -A25 "CRASH\|ANR in\|System appears\|Monkey aborted" monkey.txt | head -80
