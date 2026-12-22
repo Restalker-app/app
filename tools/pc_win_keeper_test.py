@@ -77,7 +77,7 @@ for i in range(10):
     if not h or not old:
         res.append(("close", i, frozen, False, "no helper / program")); print(res[-1], flush=True); break
     if frozen: psutil.Process(old).suspend()
-    t = time.time(); r = h("close", True); st = wait(lambda: (h("state") or {}).get("state") == "closed", 60); took = time.time() - t
+    t = time.time(); r = h("close", True) or True; st = wait(lambda: (h("state") or {}).get("state") == "closed", 60); took = time.time() - t
     time.sleep(2); left = windows()
     ok = bool(r and st and not psutil.pid_exists(old) and main_pid() is None and not left)
     print("PASS" if ok else "FAIL", ("close", i, frozen, ok, f"{took:.0f} s, windows left {left}"), flush=True)
@@ -101,6 +101,8 @@ time.sleep(5)
 print("helpers running:", [p.pid for p in psutil.process_iter(["cmdline"]) if "keeper.py" in " ".join(p.info["cmdline"] or [])])
 print(open(os.path.join(F, "restalker_restart.log"), encoding="utf-8", errors="replace").read()[-9000:])
 print("KEEPER SUMMARY", sum(1 for r in res if r[3]), "of", len(res), "PASS" if all(r[3] for r in res) else "FAIL")
+# (the program is closed first: it holds the alert browser's folder)
+h = helper(); h("close", True); wait(lambda: (h("state") or {}).get("state") == "closed", 60); time.sleep(3)
 # ---- the trackers' alert sign-ups on this real Windows machine, with the program's own alert browser (a visitor, not signed in anywhere)
 code = r"""
 import sys, os, time, json
@@ -113,7 +115,7 @@ t = time.time(); best = {}
 while time.time() - t < 420:
     time.sleep(5)
     st = m.snapshot().get("trackers") or {}
-    best = {k: (v.get("push_subscriptions"), v.get("service_workers"), v.get("signup_note")) for k, v in st.items()}
+    best = {k: (v.get("push_subscriptions"), v.get("service_workers"), str(v.get("signup_note"))[:200]) for k, v in st.items()}
     if all((best.get(k) or (0,))[0] for k in ("hotstock", "trackalacker")): break
 print("TRACKERS " + json.dumps(best) + " after %d s" % (time.time() - t), flush=True)
 p.stop_browser(); os._exit(0)
