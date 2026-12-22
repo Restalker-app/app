@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 // node --test relay/test/logic.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -450,3 +451,13 @@ test("a linked device's connection opened / closed is said to its own devices: w
   assert.equal(L2.ascii("a\nb\u00e9"), "a b?");
   console.log("ok - report hand-on: the channel's form, the summary");
 }
+
+test("store pages corrected in the central list reach every app: only marked ones, by the store's key", () => {
+  const c = JSON.parse(readFileSync(new URL("../../mobile/catalog.json", import.meta.url)));
+  const f = L.catalogFixes(c.products);
+  assert.equal(f.length, 9); assert.ok(f.every(r => r[1] === "bestbuy" && /^https:\/\/www\.bestbuy\.com\/product\/[^/]+\/JJ8[A-Z0-9]{7}\/sku\/\d{7,8}$/.test(r[2])));
+  assert.equal(new Set(f.map(r => r[2].split("/sku/")[1])).size, 9);
+  // no Best Buy page of the central list is left without its number: a phone never has to learn one from Best Buy's page
+  for (const p of c.products) for (const x of p.sx || []) if (x.s === "Best Buy") assert.match(x.u, /skuId=\d+|\/sku\/\d+/, p.n);
+  assert.deepEqual(L.catalogFixes([{ a: "A", sx: [{ s: "Best Buy", u: "https://x" }, { s: "TCGplayer", u: "https://x", fx: 5 }, { s: "Target", u: "http://x", fx: 5 }] }]), []);
+});

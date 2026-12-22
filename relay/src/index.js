@@ -127,7 +127,15 @@ export class Hub {
   /** The approved products that are not in the central list's file yet - in that file's own shape (no cap, no MSRP: an MSRP is
    *  never typed by a person; it comes with the published price table). */
   /** 1.1.20: the links the staff approved - [product, store, page, when] (every app takes them; a user's own earlier link gives way). */
-  linkFixes() { return this.sql.exec("SELECT a, s, url, at FROM linkfix ORDER BY at DESC LIMIT 500").toArray().map(r => [r.a, r.s, r.url, r.at]); }
+  async linkFixes() {
+    const own = this.sql.exec("SELECT a, s, url, at FROM linkfix ORDER BY at DESC LIMIT 500").toArray().map(r => [r.a, r.s, r.url, r.at]);
+    // (2026-12-22: ... and the ones corrected in the central list itself - its entry carries "fx", the time of the correction. That is how
+    //  Best Buy's product numbers reach every app without an app update: a phone Best Buy does not show its page can not learn them.)
+    const done = new Set(own.map(r => r[0] + "|" + r[1]));
+    return [...own, ...L.catalogFixes(await this.products()).filter(r => !done.has(r[0] + "|" + r[1]))];
+  }
+  /** The newest change of any store page (a device with an older time asks for them again). */
+  async linksAt() { return L.catalogFixes(await this.products()).reduce((m, r) => Math.max(m, r[3]), Number(this.kvGet("lk_at") || 0)); }
   /** ... and the ones asked for: each new page gets one line in the staff channel with Approve / Reject under it (every 5 minutes). */
   async askLinks(now) {
     const ch = (CFG.channels || {}).staff_suggestions;
@@ -256,7 +264,7 @@ export class Hub {
       if (u.pathname === "/v1/latest" && req.method === "GET") {
         const now = Date.now();
         const seen = this.sql.exec("SELECT a, s, MAX(last_at) AS t, p FROM events WHERE last_at > ? GROUP BY a, s", now - 30 * 86400_000).toArray().map(r => [r.a, r.s, r.t, r.p]);
-        return json({ ok: true, at: now, seen, add: await this.addsOpen(), links: this.linkFixes() });
+        return json({ ok: true, at: now, seen, add: await this.addsOpen(), links: await this.linkFixes() });
       }
       if (u.pathname === "/__linkfix" && req.method === "POST") {   // (Approve / Reject under a link change - the worker's own call, not public)
         const b = await req.json().catch(() => ({}));
@@ -762,7 +770,8 @@ export class Hub {
   async tick() {
     const now = Date.now(), out = {};
     try { this.onSave(now); } catch (e) { this.note("! time on: " + String(e).slice(0, 80)); }
-    if (now - Number(this.kvGet("t15") || 0) >= 15 * 60_000 - 5_000) { this.kvSet("t15", now); out.releases = await this.releases(); this.prune(); }
+    if (now - Number(this.kvGet("t15") || 0) >= 15 * 60_000 - 5_000) { this.kvSet("t15", now); out.releases = await this.releases(); this.prune();
+      const lk = await this.linksAt(); if (lk > Number(this.kvGet("lk_at") || 0)) this.kvSet("lk_at", lk); }
     // daily at 16:07 UTC (8:07 AM Pacific), once a day
     const d = new Date(now), today = d.toISOString().slice(0, 10);
     if (d.getUTCHours() * 60 + d.getUTCMinutes() >= 16 * 60 + 7 && this.kvGet("daily") !== today) { this.kvSet("daily", today); out.daily = await this.daily(); }

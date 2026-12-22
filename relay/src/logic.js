@@ -692,3 +692,14 @@ export function overpriced(price, msrp) {
   const p = Number(price), m = Number(msrp);
   return Number.isFinite(p) && Number.isFinite(m) && m > 0 && p > m * OVERPRICED + 0.005;
 }
+
+// ---- store pages corrected in the central list itself (its "sx" entry carries "fx" = when): [product, store key, page, when]
+export const STORE_KEYS = { "Target": "target", "Walmart": "walmart", "Best Buy": "bestbuy", "GameStop": "gamestop" };
+export function catalogFixes(prods) {
+  const out = [];
+  for (const p of prods || []) for (const x of (p && p.sx) || []) {
+    const k = STORE_KEYS[x.s];
+    if (k && Number(x.fx) > 0 && typeof x.u === "string" && x.u.startsWith("https://")) out.push([p.a, k, x.u, Number(x.fx)]);
+  }
+  return out;
+}
