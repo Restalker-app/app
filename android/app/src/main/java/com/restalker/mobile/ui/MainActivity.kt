@@ -549,7 +549,12 @@ class MainActivity : ComponentActivity() {
         // 1.1.19 (found by the screen test on a small screen with big text): the "Watch all / Buy all" windows were part of the
         // list's first block - with that block scrolled out of sight, Buy all opened nothing. They belong to the tab, not to a row.
         AllDialogs()
-        LazyColumn(Modifier.fillMaxSize().testTag("list"), contentPadding = PaddingValues(bottom = 24.dp)) {
+        // 1.1.21 (the owner, 2026-12-22): a button back to the top once you scrolled down
+        val listAt = androidx.compose.foundation.lazy.rememberLazyListState()
+        val scrolled by remember { derivedStateOf { listAt.firstVisibleItemIndex >= 4 } }
+        val upScope = rememberCoroutineScope()
+        Box(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize().testTag("list"), state = listAt, contentPadding = PaddingValues(bottom = 24.dp)) {
             item {
                 Column(Modifier.fillMaxWidth().background(Look.Navy).padding(start = 20.dp, end = 16.dp, top = 18.dp, bottom = 20.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -795,7 +800,7 @@ class MainActivity : ComponentActivity() {
                 if (products.isEmpty()) MascotNote("No products yet. Tap Add." +
                     if (!linked) " Or link the desktop (Settings) to get its products." else "")
                 else Row(Modifier.padding(horizontal = 16.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("All", "In stock", "Set to buy", "Watched").forEachIndexed { i, l ->
+                    listOf(0 to "All", 4 to "♥ Favorites", 1 to "In stock", 2 to "Set to buy", 3 to "Watched").forEach { (i, l) ->
                         FilterChip(filter.intValue == i, { filter.intValue = i }, { Text(l) }, modifier = Modifier.testTag("filter$i"),
                             colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Look.Accent, selectedLabelColor = Look.Ink))   // (2.11: amber)
                     }
@@ -809,7 +814,7 @@ class MainActivity : ComponentActivity() {
             // 1.0.4 (owner, 2026-11-20: "it shows items in stock though they aren't watched ... there should be an indicator of how old the
             // data is"): "in stock NOW" = seen for sale in the last 6 hours (Product.hot). A product that is not watched is looked at once
             // when the app starts, or by the linked PC - an older sighting stays on its card with its age, but is not "now"
-            val shown = products.filter { when (filter.intValue) { 1 -> it.hot(now) && !it.purchased; 2 -> it.buy; 3 -> it.watch; else -> true } }
+            val shown = products.filter { when (filter.intValue) { 1 -> it.hot(now) && !it.purchased; 2 -> it.buy; 3 -> it.watch; 4 -> it.fav; else -> true } }
             val hot = shown.filter { it.hot(now) && !it.purchased }
             if (filter.intValue == 0 && hot.isNotEmpty()) {
                 // 1.0 (owner: '"Instock now" should be a collapsible field like the others'): it folds with a tap and stays folded, like the
@@ -818,7 +823,7 @@ class MainActivity : ComponentActivity() {
                 stickyHeader(key = "hdr-hot") { GroupHeader("In stock now", hot.size, null, hotFolded, "grp-hot", accent = true) { fold("hot") } }
                 if (!hotFolded) items(hot, key = { "hot-" + it.id }) { p -> ProductCard(p, deskBuys, "top-${p.asin}", boughtN(p)) { onOpen(p) } }
             }
-            if (products.isNotEmpty() && shown.isEmpty()) item { MascotNote(when (filter.intValue) { 1 -> "Nothing is in stock right now - still watching."; 2 -> "No product is set to buy."; else -> "No product is watched." }) }
+            if (products.isNotEmpty() && shown.isEmpty()) item { MascotNote(when (filter.intValue) { 1 -> "Nothing is in stock right now - still watching."; 2 -> "No product is set to buy."; 4 -> "No favorites yet. Tap the heart on a product."; else -> "No product is watched." }) }
             val years = shown.groupBy { Groups.of(it).first }.toList().sortedBy { Groups.yearRank(it.first) }
             for ((year, inYear) in years) {
                 val yKey = "y:$year"
@@ -835,6 +840,9 @@ class MainActivity : ComponentActivity() {
                     items(inSet, key = { it.id }) { p -> ProductCard(p, deskBuys, bought = boughtN(p)) { onOpen(p) } }
                 }
             }
+        }
+        if (scrolled) FilledIconButton(onClick = { upScope.launch { listAt.scrollToItem(0) } }, modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp).size(48.dp).testTag("to-top"),
+            colors = IconButtonDefaults.filledIconButtonColors(containerColor = Look.Navy, contentColor = Color.White)) { Icon(Icons.Filled.KeyboardArrowUp, contentDescription = "Back to the top") }
         }
     }
 
@@ -1291,6 +1299,8 @@ class MainActivity : ComponentActivity() {
                     // 1.1.16: a small star = muted by you (your choice - not a warning)
                     if (p.muted) Text("✱", color = Look.Muted, fontSize = 15.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 6.dp).testTag("muted-${p.asin}"))
                     if (attnSeenKey("product:" + p.asin)) Box(Modifier.padding(start = 6.dp)) { AttnMark("attn-${p.asin}", 18) }     // 2.15
+                    // 1.1.21: the heart - a favorite (the Favorites view shows only those)
+                    if (tag.startsWith("product-") || tag.startsWith("top-")) Heart(p, "fav-$tag", 30)
                 }
                 // (1.1.16: the cap goes onto a line of its own when the status is long - "In stock, over cap · $150.00" - instead of being cut off)
                 FlowRow(Modifier.padding(top = 5.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1309,6 +1319,46 @@ class MainActivity : ComponentActivity() {
                 QuickToggle("Buy", p.buy, "qbuy-${p.asin}") { if (!quickBuy(p, !p.buy)) onClick() }
             }
         }
+    }
+
+    /** 1.1.21 (the owner, 2026-12-22: favorites): the heart, filled = a favorite; the same on every linked device. */
+    @Composable
+    fun Heart(p: Product, tag: String, size: Int) {
+        Box(Modifier.size(size.dp).clip(RoundedCornerShape(50)).clickable {
+            val on = com.restalker.mobile.core.Marks.favorite(RkApp.store(), p.id, !nowOf(p).fav); Thread { try { DeskLink.get().touched() } catch (e: Exception) { } }.start(); RkApp.changed()
+            android.widget.Toast.makeText(this@MainActivity, if (on) "Added to favorites" else "Removed from favorites", android.widget.Toast.LENGTH_SHORT).show()
+        }.semantics { stateDescription = if (p.fav) "on" else "off" }.testTag(tag), contentAlignment = Alignment.Center) {
+            Icon(if (p.fav) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, contentDescription = if (p.fav) "Favorite - tap to remove" else "Add to favorites",
+                tint = if (p.fav) Look.Red else Color(0xFF8A97A8), modifier = Modifier.size((size * 0.68f).dp))
+        }
+    }
+
+    /** 1.1.21 (the owner: "each product movable to a set, also when entering a new product"): choose one of the sets, or name a new one. */
+    @OptIn(ExperimentalLayoutApi::class)
+    @Composable
+    fun SetPicker(sets: List<String>, chosen: String, typed: String, onChoose: (String) -> Unit, onType: (String) -> Unit) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.testTag("sets")) {
+            FilterChip(chosen.isEmpty() && typed.isBlank(), { onChoose("") }, { Text("By its name") }, modifier = Modifier.testTag("set-own"))
+            sets.forEach { s -> FilterChip(chosen.equals(s, true) && typed.isBlank(), { onChoose(s) }, { Text(s) }, modifier = Modifier.testTag("pick-$s")) }
+        }
+        OutlinedTextField(typed, { onType(it.take(com.restalker.mobile.core.Marks.MAX_NAME)) }, singleLine = true, label = { Text("Or a new set") }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp).testTag("set-new"))
+    }
+
+    @Composable
+    fun MoveDialog(p: Product, onDone: () -> Unit) {
+        val sets = remember(p.id) { com.restalker.mobile.core.Marks.sets(RkApp.store().products()) }
+        var chosen by remember(p.id) { mutableStateOf(p.setTo) }
+        var typed by remember(p.id) { mutableStateOf("") }
+        AlertDialog(onDismissRequest = onDone, title = { Text("Move to set") }, text = {
+            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                Text("Only where it is shown changes - it is watched and bought as before.", fontSize = 13.sp, color = Look.Muted, modifier = Modifier.padding(bottom = 8.dp))
+                SetPicker(sets, chosen, typed, { chosen = it; typed = "" }, { typed = it })
+            } },
+            confirmButton = { Button(colors = Look.btn(), onClick = {
+                val to = com.restalker.mobile.core.Marks.move(RkApp.store(), p.id, typed.ifBlank { chosen }); Thread { try { DeskLink.get().touched() } catch (e: Exception) { } }.start()
+                RkApp.store().log("${p.label}: now shown under $to."); RkApp.changed(); onDone()
+            }, modifier = Modifier.testTag("move-ok")) { Text("Move") } },
+            dismissButton = { TextButton(onClick = onDone) { Text("Cancel") } })
     }
 
     /** 1.0.2: a small on / off button on a product card. */
@@ -1449,6 +1499,7 @@ class MainActivity : ComponentActivity() {
             Row(Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 4.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack, modifier = Modifier.testTag("back")) { Icon(Icons.Filled.ArrowBack, contentDescription = "Back") }
                 Text("Product", fontWeight = FontWeight.SemiBold, fontSize = 16.sp, modifier = Modifier.weight(1f))
+                Heart(p, "pfav-${p.asin}", 44)
                 TextButton(onClick = { openBrowser(p.url) }) { Text("Open on Amazon") }
             }
             Column(Modifier.padding(horizontal = 18.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -1459,6 +1510,12 @@ class MainActivity : ComponentActivity() {
                 Column {
                     Text(p.label, fontWeight = FontWeight.Bold, fontSize = 19.sp, lineHeight = 23.sp, modifier = Modifier.testTag("ptitle-${p.asin}"))
                     Text("Amazon · ${p.asin} · ${p.kind}", color = Look.Muted, fontSize = 12.sp)
+                    var moving by remember(p.id) { mutableStateOf(false) }
+                    Row(Modifier.clickable { moving = true }.padding(vertical = 8.dp).testTag("move-${p.asin}"), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Set: " + Groups.of(p).second, fontSize = 13.sp, color = Look.Muted, modifier = Modifier.weight(1f, fill = false).testTag("pset-${p.asin}"))
+                        Text("  Move to set", fontSize = 13.sp, color = Look.Link, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    }
+                    if (moving) MoveDialog(p) { moving = false }
                 }
                 Column(Modifier.fillMaxWidth().background(Color.White, Look.card).padding(16.dp)) {
                     val (c, bg, fg) = chip(p)
@@ -1754,6 +1811,8 @@ class MainActivity : ComponentActivity() {
         var err by remember { mutableStateOf("") }
         var busy by remember { mutableStateOf(false) }
         var bigOk by remember { mutableStateOf(false) }
+        var inSet by remember { mutableStateOf("") }; var newSet by remember { mutableStateOf("") }; var setsOpen by remember { mutableStateOf(false) }
+        val sets = remember { com.restalker.mobile.core.Marks.sets(RkApp.store().products()) }
         val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         val linked = remember { DeskLink.get().linked() }
         ModalBottomSheet(onDismissRequest = { if (!busy) onDone() }, sheetState = sheet, containerColor = Color.White) {
@@ -1775,6 +1834,11 @@ class MainActivity : ComponentActivity() {
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth().testTag("f-cap"))
                 Text("Kind - the page must show the same kind (\"other\" = not checked)", fontSize = 12.sp, color = Look.Muted)
                 FlowRow { listOf("box", "bundle", "pack", "other").forEach { k -> FilterChip(kind == k, { kind = k }, { Text(k) }, Modifier.padding(end = 6.dp)) } }
+                Row(Modifier.fillMaxWidth().clickable { setsOpen = !setsOpen }.padding(vertical = 8.dp).testTag("f-set"), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Set: " + newSet.ifBlank { inSet.ifBlank { "by its name" } }, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                    Text(if (setsOpen) "Done" else "Change", fontSize = 14.sp, color = Look.Link, fontWeight = FontWeight.SemiBold)
+                }
+                if (setsOpen) SetPicker(sets, inSet, newSet, { inSet = it; newSet = "" }, { newSet = it })
                 SwitchRowPlain("Buy it when in stock", "Off = just tell me", buy, "f-buy") { buy = it }
             }
                 if (busy) Text("Opening the short link...", fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
@@ -1794,7 +1858,8 @@ class MainActivity : ComponentActivity() {
                             if (asin == null) { err = "That is not an Amazon product link or code."; return@runOnUiThread }
                             val s = RkApp.store()
                             if (!s.add(Product(id = s.newId(), asin = asin, name = "", cap = c ?: 0.0, kind = kind, watch = true, buy = buy))) err = "That product is already in the list."
-                            else { s.log("Added Amazon $asin" + (if (c != null) " (cap \$${Engine.money(c)})" else " (watch only - no cap)") + if (buy) ", set to Buy." else ". Set it to Buy when you want it bought."); onDone() }
+                            else { newSet.ifBlank { inSet }.takeIf { it.isNotBlank() }?.let { n -> s.products().firstOrNull { it.asin == asin }?.let { com.restalker.mobile.core.Marks.move(s, it.id, n) } }
+                                s.log("Added Amazon $asin" + (if (c != null) " (cap \$${Engine.money(c)})" else " (watch only - no cap)") + if (buy) ", set to Buy." else ". Set it to Buy when you want it bought."); onDone() }
                         }
                     }.start()
                 }, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("f-save")) { Text("Add product", fontSize = 16.sp) }
@@ -2297,7 +2362,7 @@ class MainActivity : ComponentActivity() {
                     }
                     SubHead("Share Restalker")
                     Column(Modifier.fillMaxWidth().padding(16.dp).testTag("share"), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("Another phone scans this code to download the app.",
+                        Text("Another phone scans this code: it opens Restalker in the Play Store.",
                             fontSize = 12.sp, color = Look.Muted, lineHeight = 16.sp, modifier = Modifier.padding(bottom = 4.dp))
                         val qr = remember { qrBitmap(SHARE_URL, 480) }
                         if (qr != null) androidx.compose.foundation.Image(qr.asImageBitmap(), contentDescription = "Download page QR code",
@@ -2306,12 +2371,6 @@ class MainActivity : ComponentActivity() {
                             startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
                                 .putExtra(Intent.EXTRA_TEXT, "Restalker for Android: $SHARE_URL"), "Share Restalker"))
                         }, modifier = Modifier.testTag("share-link")) { Text("Share the link") }
-                        // 1.0.1 (owner, 2026-11-19: "The qr code failed to install on a newer phone. A Samsung ... it said blocked though the
-                        // user manually allowed it some other automated feature denied it"): that is Samsung's Auto Blocker (on by default
-                        // on new Galaxy phones; it refuses every app from outside the store, also after "allow"). No app can switch it
-                        // off - so the way round it stands here, where the code is shown, and at the top of the download page.
-                        if (!BuildConfig.PLAY) Text("Install blocked on a Samsung? On that phone: Settings > Security and privacy > Auto Blocker > off. Install, then switch it back on.", fontSize = 12.sp, color = Look.Muted, lineHeight = 16.sp,
-                            modifier = Modifier.padding(top = 4.dp).testTag("share-blocked"))
                     }
                 }
                 // ---- 2.6 (owner: 'a section at the bottom of settings for "about"')
@@ -2752,7 +2811,7 @@ class MainActivity : ComponentActivity() {
         /** 1.7: the app's screen is in front (an update's "Install" question can then be shown at once). */
         @Volatile var shown = false
         // (1.0.7: the Google Play edition shares its page in the store)
-        val SHARE_URL = if (BuildConfig.PLAY) "https://play.google.com/store/apps/details?id=com.restalker.mobile" else com.restalker.mobile.core.Home.SITE + "/releases/latest"
+        val SHARE_URL = "https://play.google.com/store/apps/details?id=com.restalker.mobile"          // (1.1.21: it is in the Play Store - every edition shares that page)
         /** 1.0.7: what is sent, to whom, and what stays on the device - also asked for by Google Play. */
         const val PRIVACY_URL = com.restalker.mobile.core.Home.SITE + "/blob/main/PRIVACY.md"
         const val VERSIONS_URL = com.restalker.mobile.core.Home.SITE + "/blob/main/WHATS_NEW.md"

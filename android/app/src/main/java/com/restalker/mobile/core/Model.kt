@@ -5,7 +5,7 @@ package com.restalker.mobile.core
  *  counting up, and updates go by the code alone (UpdatePlan), so every device still sees 1.0.0 as the newer one.
  *  THREE parts on purpose (1.0.0, 1.0.1, ...): the first versions of 2026-11-16/17 were 1.0 - 1.8 and their releases (mobile-v1.0 ...
  *  mobile-v1.8) are still on GitHub; a two-part 1.x name would meet its old release and never be published. */
-const val APP_VERSION = "1.1.20"
+const val APP_VERSION = "1.1.21"
 const val ENGINE_FROM = "v165"            // the desktop Restalker version the page scripts in assets/engine were copied from (unchanged copies)
 
 /** One product the phone watches (Amazon for now). The purchase fields are the one-per-product lock: once a Place order was pressed
@@ -70,6 +70,12 @@ data class Product(
     // 1.1.16: what the NETWORK (the other Restalkers, through the relay) last saw for sale at Amazon: its price and when
     val nPr: Double? = null,
     val nAt: Long = 0,
+    // 1.1.21: your heart, and the set you moved it to (core/Marks.kt) - with when, so the newest choice of your devices counts
+    val fav: Boolean = false,
+    val favAt: Long = 0,
+    val setTo: String = "",
+    val setAt: Long = 0,
+    val setYear: String = "",
 ) {
     val url: String get() = "https://www.amazon.com/dp/$asin"
     /** 1.1.16 (owner, 2026-12-06: "No restock notifications should be given to watchers if they have no cap set ... The only
@@ -114,6 +120,7 @@ data class Product(
         "image" to image, "qty" to qty, "qtySince" to qtySince, "overCap" to overCap, "dSt" to dSt, "dPr" to dPr, "dAt" to dAt,
         "msrp" to msrp, "tcg" to tcg, "tcgUrl" to tcgUrl, "others" to others, "picTriedAt" to picTriedAt, "dImg" to dImg, "cImg" to cImg,
         "dropRef" to dropRef, "dropAt" to dropAt, "dropSt" to dropSt, "limits" to limits, "muted" to muted, "nPr" to nPr, "nAt" to nAt,
+        "fav" to fav, "favAt" to favAt, "setTo" to setTo, "setAt" to setAt, "setYear" to setYear,
     )
 
     /** What is known now - this phone's own look or the linked desktop's, whichever is newer: (state "in" / "over" / "out" / "", price, when). */
@@ -163,6 +170,7 @@ data class Product(
                 limits = (m["limits"].asMap() ?: emptyMap()).entries.take(20).mapNotNull { (k, v) ->
                     v.asMap()?.let { k.take(80) to mapOf<String, Any?>("until" to (it["until"].asLong() ?: 0L), "name" to (it["name"].asStr() ?: "").take(60)) } }.toMap(),
                 muted = m["muted"] == true, nPr = m["nPr"].asDouble()?.takeIf { it > 0 && it < 100_000 }, nAt = m["nAt"].asLong() ?: 0,
+                fav = m["fav"] == true, favAt = m["favAt"].asLong() ?: 0, setTo = Marks.clean(m["setTo"].asStr()), setAt = m["setAt"].asLong() ?: 0, setYear = (m["setYear"].asStr() ?: "").take(40),
             )
         }
     }
@@ -369,7 +377,10 @@ object Groups {
         s = s.replace(Regex("\\s+"), " ").trim().trim('-', ':', '–', ' ').trim()
         return s.ifBlank { "Other" }
     }
-    fun of(p: Product): Pair<String, String> = (p.year.ifBlank { MINE }) to (p.set.ifBlank { setOf(p.label) })
+    /** Where it stands by itself ... */
+    fun own(p: Product): Pair<String, String> = (p.year.ifBlank { MINE }) to (p.set.ifBlank { setOf(p.label) })
+    /** ... and where it is shown: the set you moved it to counts (1.1.21, core/Marks.kt). */
+    fun of(p: Product): Pair<String, String> = if (p.setTo.isBlank()) own(p) else (p.setYear.ifBlank { own(p).first }) to p.setTo
     /** Years newest first; "Other products" and "Your products" last. */
     fun yearRank(y: String): Int = y.toIntOrNull()?.let { -it } ?: if (y == MINE) 100_000 else 50_000
 }

@@ -636,6 +636,7 @@ class Link(private val store: Store, private val net: LinkNet,
             "nf" to (if (ntfyOnly(s, now)) 1 else 0))
         goneLocal().let { g -> if (g.isNotEmpty()) o["gone"] = g.toList().takeLast(20) }      // 1.1.17 (older versions and the PC ignore it)
         try { Stores.ownPost().let { if (it.isNotEmpty()) o["ol"] = it } } catch (e: Exception) { }   // 1.1.20: the store pages you set yourself (older versions and the PC ignore it)
+        try { o.putAll(Marks.post(store.products())) } catch (e: Exception) { }      // 1.1.21: your hearts and the sets you chose (older versions ignore them)
         val set = pendingSet
         set?.let { o["set"] = it }
         if (bye) o["bye"] = true
@@ -773,6 +774,7 @@ class Link(private val store: Store, private val net: LinkNet,
                 try { if (apply(n, old, s.linkedAt)) s.recs[n.a]?.let { s.recs[n.a] = it.copy(pend = 0.0) } } catch (e: Exception) { store.log("! A change from the desktop could not be made: ${e.message?.take(100)}") }
             }
             try { takeGroups(m) } catch (e: Exception) { }
+            try { Marks.take(store, m, clockMs()) } catch (e: Exception) { }
         }
         scan(s, localItems(), now)
         var r = "ok"

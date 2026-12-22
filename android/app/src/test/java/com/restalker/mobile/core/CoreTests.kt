@@ -5161,6 +5161,87 @@ object CoreTests {
             println("    304: not=$not then=$then (places ${sh.places}) | ${w.engine.storesText().lines().firstOrNull { it.contains("GameStop") }?.take(200)}")
             not && then
         }
+        // ---------------- 1.1.21: older sets less often, the alert's purchase straight from the account's list, hearts and sets
+        t("326_older_sets_get_fewer_looks_and_a_restock_gives_the_full_share_for_a_day") {
+            val now = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply { clear(); set(2026, 11, 22) }.timeInMillis
+            fun pr(y: String) = Product(id = "x", asin = "B0TEST0001", year = y)
+            val by = listOf("2027", "2026", "2025", "2024", "2023", "2019", "", "Your products").map { Shares.factor(pr(it), now) } == listOf(1L, 1L, 2L, 4L, 8L, 8L, 1L, 1L)
+            val old = pr("2019").copy(cap = 100.0)
+            val hot = Shares.factor(old.copy(episodeStart = now - 3_600_000L), now) == 1L && Shares.factor(old.copy(episodeStart = now - 25 * 3_600_000L), now) == 8L &&
+                Shares.factor(old.copy(nAt = now - 60_000L, nPr = 90.0), now) == 1L && Shares.factor(old.copy(nAt = now - 60_000L, nPr = 250.0), now) == 8L
+            // in the engine: a new set and an old one side by side - the old one is looked at less, and never left alone
+            val w = World(); w.mode = "solo"; w.amz.peekOn = true
+            val year = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply { timeInMillis = w.clock.t }.get(java.util.Calendar.YEAR)
+            (1..6).forEach { w.add("B0NEW0000$it", 50.0, false, stock = false); w.store.update("idB0NEW0000$it") { p -> p.copy(year = "$year") }
+                w.add("B0OLD0000$it", 50.0, false, stock = false); w.store.update("idB0OLD0000$it") { p -> p.copy(year = "${year - 6}") } }
+            w.runFor(30 * 60_000L); val t0 = w.clock.t; w.runFor(4 * 3_600_000L)
+            val looks = w.amz.peeked.filter { it.second > t0 }.groupingBy { it.first }.eachCount()
+            val n = (1..6).sumOf { looks["B0NEW0000$it"] ?: 0 }; val o = (1..6).map { looks["B0OLD0000$it"] ?: 0 }
+            println("    326: by=$by hot=$hot new $n old $o in 4 h")
+            by && hot && n >= 3 * o.sum() && o.all { it >= 4 }
+        }
+        t("327_a_trackers_alert_buys_straight_from_the_accounts_own_list_when_the_page_is_slow_or_shows_another_seller") {
+            val title = "Magic: The Gathering | The Hobbit Collector Booster Box | 12"
+            fun world(buy: Boolean): Dual { val d = Dual(); d.add(HOB, 485.0, buy, stock = true, price = 698.0)          // the page's buy box: a reseller, also with Amazon named as the seller
+                d.pub.lists[HOB] = offersO(Triple("NNU Store", 698.0, "x".repeat(40))); d.w.amz.lists[HOB] = d.pub.lists[HOB]!!; d.run(2 * 60_000L); return d }
+            // your account's list shows Amazon's own offer: its Buy Now address, that moment - no product page before it
+            val d = world(true)
+            d.w.amz.lists[HOB] = offersO(Triple("NNU Store", 698.0, "x".repeat(40)), Triple("Amazon.com", 455.88, OID)); d.w.amz.directItems[HOB] = FakeAmazon.Item(true, 455.88, title)
+            val g = d.w.amz.gone.size
+            d.e.send(Engine.Cmd.Tracker(HOB, "TrackaLacker", 455.88)); d.e.step()
+            val first = d.w.amz.gone.drop(g).firstOrNull().orEmpty().contains("/checkout/entry/buynow?asin=$HOB&offeringID=")
+            val bought = d.w.amz.places == 1 && d.w.said.bought.size == 1 && d.w.p(HOB).purchased
+            d.e.send(Engine.Cmd.Tracker(HOB, "HotStock", 455.88)); d.run(60_000L); val once = d.w.amz.places == 1
+            // over the cap, or only another seller's: nothing is bought from it, the page is looked at as before
+            val o = world(true); o.w.amz.lists[HOB] = offersO(Triple("Amazon.com", 679.44, OID)); o.e.send(Engine.Cmd.Tracker(HOB, "TrackaLacker", 455.88)); o.e.step()
+            val over = o.w.amz.places == 0 && o.w.amz.directs == 0 && o.w.amz.gone.any { it.contains("/dp/$HOB") }
+            // watched only: the signed-in browser's list is not asked for the alert
+            val n = world(false); val k0 = n.w.amz.peeks; n.e.send(Engine.Cmd.Tracker(HOB, "TrackaLacker", 455.88)); n.e.step()
+            val watchOnly = n.w.amz.peeks == k0 && n.w.amz.places == 0
+            println("    327: first=$first bought=$bought once=$once over=$over watchOnly=$watchOnly (asked ${n.w.amz.peeks - k0})")
+            first && bought && once && over && watchOnly
+        }
+        t("328_hearts_and_sets_stay_after_a_restart_and_only_change_where_a_product_is_shown") {
+            val w = World(); w.add("B0TEST0001", 50.0, true, stock = false); w.add("B0TEST0002", 50.0, false, stock = false)
+            w.store.update("idB0TEST0001") { it.copy(year = "2025", set = "Star Trek", name = "Star Trek Collector Booster Box") }
+            w.store.update("idB0TEST0002") { it.copy(year = "2026", set = "The Hobbit", name = "Hobbit Bundle") }
+            Marks.favorite(w.store, "idB0TEST0001", true, w.clock.t)
+            val to = Marks.move(w.store, "idB0TEST0001", "  the hobbit ", w.clock.t)                       // the set's own spelling is kept
+            val moved = to == "The Hobbit" && Groups.of(w.p("B0TEST0001")) == ("2026" to "The Hobbit")
+            val same = w.p("B0TEST0001").let { it.buy && it.cap == 50.0 && it.set == "Star Trek" && it.name.startsWith("Star Trek") }
+            val again = World(dir0 = w.dir); val kept = again.p("B0TEST0001").let { it.fav && Groups.of(it).second == "The Hobbit" }
+            val named = Marks.move(w.store, "idB0TEST0002", "My favorites\nshelf") == "My favorites shelf" && Groups.of(w.p("B0TEST0002")) == ("2026" to "My favorites shelf") &&
+                "My favorites shelf" in Marks.sets(w.store.products())
+            val back = Marks.move(w.store, "idB0TEST0001", "") == "Star Trek" && Groups.of(w.p("B0TEST0001")) == ("2025" to "Star Trek")
+            val found = Search.find(w.store.products(), "shelf").single().asin == "B0TEST0002"
+            println("    328: moved=$moved same=$same kept=$kept named=$named back=$back found=$found")
+            moved && same && kept && named && back && found
+        }
+        t("329_hearts_and_sets_reach_the_other_linked_devices_the_newest_choice_wins") {
+            val code = LinkCrypto.make(); val (_, sec) = LinkCrypto.parse(code)!!
+            val (net, posts) = hub(); val wa = World(); val wb = World(); val A = "B0TEST0001"
+            for (w in listOf(wa, wb)) { w.add(A, 50.0, false, stock = false); w.store.update("id$A") { it.copy(year = "2025", set = "Star Trek", name = "Star Trek Box") } }
+            val la = Link(wa.store, net, { mapOf("amz" to true, "nm" to "Phone") }) { wa.clock.t }; val lb = Link(wb.store, net, { mapOf("amz" to true, "nm" to "Tablet") }) { wb.clock.t }
+            la.connect(code); lb.connect(code); la.cycle(); lb.cycle(); la.cycle()
+            fun a() = wa.p(A)
+            fun b() = wb.p(A)
+            Marks.favorite(wa.store, a().id, true, wa.clock.t); Marks.move(wa.store, a().id, "Shelf", wa.clock.t); la.touched(); la.cycle(); lb.cycle()
+            val there = b().fav && Groups.of(b()).second == "Shelf"
+            // changed on the other one later: it comes back; the first one's older post does not undo it
+            wa.clock.t += 5_000; wb.clock.t = wa.clock.t
+            Marks.favorite(wb.store, b().id, false, wb.clock.t); Marks.move(wb.store, b().id, "", wb.clock.t); lb.touched(); lb.cycle(); la.cycle(); la.touched(); la.cycle(); lb.cycle()
+            val back = !a().fav && !b().fav && Groups.of(a()).second == "Star Trek" && Groups.of(b()).second == "Star Trek"
+            // the PC's post, word for word as v174 sends it
+            wa.clock.t += 60_000; wb.clock.t = wa.clock.t
+            posts.add(LinkCrypto.seal(sec, MiniJson.write(mapOf("v" to 1, "d" to "d-x", "r" to "desktop", "at" to wa.clock.t / 1000.0, "amz" to true, "items" to emptyList<Any>(),
+                "fv" to mapOf(A to listOf(1, wa.clock.t / 1000.0)), "mv" to mapOf(A to listOf("The Hobbit", wa.clock.t / 1000.0))))))
+            la.cycle(); lb.cycle()
+            val pc = a().fav && b().fav && Groups.of(a()).second == "The Hobbit" && Groups.of(b()).second == "The Hobbit"
+            // junk, and a time of tomorrow: nothing changes
+            val junk = Marks.take(wa.store, mapOf("fv" to mapOf(A to listOf(0, (wa.clock.t + 86_400_000L) / 1000.0), "x" to 3), "mv" to mapOf(A to "abc")), wa.clock.t) == 0 && a().fav
+            println("    329: there=$there back=$back pc=$pc junk=$junk")
+            there && back && pc && junk
+        }
         return results
     }
 
