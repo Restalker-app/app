@@ -1,5 +1,5 @@
 // Restalker relay (Cloudflare Worker + one Durable Object "Hub"). Stage 2 of the growth plan.
-// - Every minute it reads the Restalker crowd channel (ntfy) and merges the sightings into restocks (one per product + store).
+// - The sightings the devices send are merged into restocks (one per product + store).
 // - A restock seen by 2+ different devices is posted once to Discord (#all-restocks with the set's and the store's pings, and the
 //   store's own channel); when more devices see it, the message's count is updated (no new ping).
 // - /v1/feed and /v1/stats: one merged feed for devices (the apps move to it later) and the community count.
@@ -10,7 +10,7 @@ import * as L from "./logic.js";
 import CFG from "./discord.json";
 import { OWNER_SPKI_B64, READER_SPKI_B64 } from "./owner_key.js";
 
-const CROWD = "restalker-crowd-5e1f0c7a92b4";
+const TICK_MS = 5 * 60_000;      // the relay's own round (every minute until 2026-12-22: 8,600 saved rows a day for nothing)
 const RAW = "https://raw.githubusercontent.com/Restalker-app/app/main/";
 const API = "https://discord.com/api/v10";
 const UA = "DiscordBot (https://github.com/Restalker-app/app, 1)";
@@ -50,7 +50,13 @@ export default {
 // ------------------------------------------------------------------------------------------------------------------------- the Hub
 export class Hub {
   constructor(state, env) {
-    this.state = state; this.env = env; this.sql = state.storage.sql; this.cache = {};
+    this.state = state; this.env = env; this.cache = {};
+    // (2026-12-22: what the free plan counts besides requests is every row SAVED - 100,000 a day. Each statement's rows are added up
+    //  here, so the daily line and the 50 % / 80 % warnings go by the real figure.)
+    const raw = state.storage.sql; let open = null; this.rows = 0;
+    const settle = () => { if (open) { this.rows += open.rowsWritten || 0; open = null; } };
+    this.settle = settle;
+    this.sql = { exec: (...a) => { settle(); open = raw.exec(...a); return open; } };
     this.sql.exec(`CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY AUTOINCREMENT, a TEXT, s TEXT, first_at INTEGER,
       last_at INTEGER, p REAL, devs TEXT, n INTEGER, msg TEXT, msg2 TEXT)`);
     this.sql.exec(`CREATE INDEX IF NOT EXISTS ev_as ON events(a, s, last_at)`);
@@ -94,11 +100,19 @@ export class Hub {
       this.cnt = { day, m, dirty: false };
     }
     this.cnt.m[kind] = (this.cnt.m[kind] || 0) + n; this.cnt.dirty = true;
+    this.later();
+  }
+  /** Once, a minute after something happened (the waiting timer keeps the relay awake until then): the day's numbers are written down in ONE row and the active count goes out. (An idle
+   *  relay is put to sleep after 10 s and forgets what it only remembered - until 2026-12-22 most of the numbers were lost that way.) */
+  later() {
+    if (this.lt) return;
+    this.lt = setTimeout(() => { this.lt = null; try { this.countSave(); } catch (e) { /* the next one */ } try { this.tellActive(Date.now()); } catch (e) { /* the next one */ } }, 60_000);
   }
   countSave() {
     const c = this.cnt;
     if (!c || !c.dirty) return;
     c.dirty = false;
+    this.settle(); c.m.rows = (c.m.rows || 0) + this.rows + 2; this.rows = 0;
     this.kvSet("cnt:" + c.day, JSON.stringify(c.m));
     const old = new Date(Date.now() - 4 * 86400_000).toISOString().slice(0, 10);
     this.sql.exec("DELETE FROM kv WHERE k LIKE 'cnt:%' AND k < ?", "cnt:" + old);
@@ -146,6 +160,8 @@ export class Hub {
   kvGet(k) { const r = this.sql.exec("SELECT v FROM kv WHERE k = ?", k).toArray(); return r.length ? r[0].v : null; }
   kvSet(k, v) { this.sql.exec("INSERT INTO kv(k, v) VALUES(?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v", k, String(v)); }
   note(line) {
+    // (what went well is only said, not saved: only what went wrong ("!") and what was posted is kept in the log)
+    if (!/^!|^posted|^daily/.test(line)) return;
     const l = JSON.parse(this.kvGet("log") || "[]");
     l.push(new Date().toISOString().slice(5, 19) + " " + line);
     this.kvSet("log", JSON.stringify(l.slice(-40)));
@@ -170,10 +186,9 @@ export class Hub {
     if ((await this.state.storage.getAlarm()) == null) await this.state.storage.setAlarm(Date.now() + 5_000);
   }
   async alarm() {
-    try { this.count("minute"); } catch (e) { /* never in the way */ }
     try { await this.tick(); }
     catch (e) { this.note("! tick: " + String(e).slice(0, 120)); }
-    finally { await this.state.storage.setAlarm(Date.now() + 60_000); }
+    finally { await this.state.storage.setAlarm(Date.now() + TICK_MS); }
   }
 
   async fetch(req) {
@@ -208,10 +223,13 @@ export class Hub {
         const who = await this.ownerWho(req, u, "reports", String(since), true);
         if (who.no) return who.no;
         // (the newest first; at most ~3 MB of text in one answer - the rest is asked for with a later "since")
-        const rows = this.sql.exec("SELECT id, at, c, app, ver, title, note, text FROM reports WHERE at > ? ORDER BY id DESC LIMIT 200", since).toArray();
-        const out = []; let size = 0;
-        for (const r of rows) { size += (r.text || "").length; if (out.length && size > 3_000_000) break; out.push(L.reportOut(r, (await this.sha(`rk-report:${r.c}`)).slice(0, 8))); }
-        return json({ ok: true, now: Date.now(), n: out.length, held: rows.length, enc: await this.seal(JSON.stringify({ now: Date.now(), reports: out }), who.key) });
+        const before = Number(u.searchParams.get("before") || 0) || Number.MAX_SAFE_INTEGER;      // (2026-12-22: the next page = older than this id)
+        const ids = this.sql.exec("SELECT id, LENGTH(text) AS z FROM reports WHERE at > ? AND id < ? ORDER BY id DESC LIMIT 200", since, before).toArray();
+        const rows = []; let sum = 0;
+        for (const r of ids) { sum += r.z || 0; if (rows.length && sum > 3_000_000) break; rows.push(this.sql.exec("SELECT id, at, c, app, ver, title, note, text FROM reports WHERE id = ?", r.id).one()); }
+        const out = [];
+        for (const r of rows) { out.push(L.reportOut(r, (await this.sha(`rk-report:${r.c}`)).slice(0, 8))); }
+        return json({ ok: true, now: Date.now(), n: out.length, held: ids.length, next: ids.length > rows.length ? rows[rows.length - 1].id : null, enc: await this.seal(JSON.stringify({ now: Date.now(), reports: out }), who.key) });
       }
       if (u.pathname === "/v1/owner/notice" && req.method === "POST") {
         // A notice to EVERY device (owner, 2026-11-25): kept until it runs out, pushed at once to every device that holds its
@@ -315,8 +333,8 @@ export class Hub {
           let hint = false;
           try {
             const prod = (await this.products()).find(x => x.a === t.a) || null, pr = L.trackerPrice(b), pk = "trk|" + t.a;
-            if (L.trackerHint(now, this.pushed.get(pk), !!prod, pr, prod && prod.ms)) {
-              this.pushed.set(pk, now);
+            if (L.trackerHint(now, (this.pushed.get(pk) || {}).at, !!prod, pr, prod && prod.ms)) {
+              this.pushed.set(pk, { at: now, p: pr });
               const sg = { c, a: t.a, s: "Amazon", t: now, p: pr, hint: true };
               const made = this.sql.exec("INSERT OR IGNORE INTO msgs(ch, at, m, k) VALUES(?, ?, ?, ?) RETURNING id", L.CH_CROWD, now, L.crowdMsg(sg), "trk|" + L.crowdKey(sg)).toArray()[0];
               if (made) { this.push(L.CH_CROWD, { id: made.id, at: now, m: L.crowdMsg(sg) }); hint = true; }
@@ -556,6 +574,27 @@ export class Hub {
     } catch (e) { try { ws.send(JSON.stringify({ t: "no", why: "error" })); } catch (e2) { /* gone */ } }
   }
 
+  /** The day's map "how long each device was connected" (one row; written with the 5-minute round). */
+  onMap(day) { if (!this.on || this.on.day !== day) { let m = {}; try { m = JSON.parse(this.kvGet("on:" + day) || "{}"); } catch (e) { m = {}; } this.on = { day, m, dirty: false }; } return this.on; }
+  onSave(now) {
+    // (every open connection is credited up to now, whatever closes it later)
+    const o = this.onMap(new Date(now).toISOString().slice(0, 10));
+    for (const ws of this.state.getWebSockets()) {
+      let a; try { a = ws.deserializeAttachment(); } catch (e) { continue; }
+      if (!a || !a.c) continue;
+      const from = Math.max(a.on || a.at || now, now - 15 * 60_000);
+      if (now - from < 30_000) continue;
+      L.onAdd(o.m, a.c, now - from); o.dirty = true; a.on = now;
+      try { ws.serializeAttachment(a); } catch (e) { /* closing */ }
+    }
+    if (o.dirty) { o.dirty = false; this.kvSet("on:" + o.day, JSON.stringify(o.m)); this.sql.exec("DELETE FROM kv WHERE k LIKE 'on:%' AND k < ?", "on:" + new Date(now - 3 * 86400_000).toISOString().slice(0, 10)); }
+  }
+  /** Devices that really checked in the last day (yesterday's and today's map together). */
+  checking(now) {
+    const d = k => { try { return JSON.parse(this.kvGet("on:" + k) || "{}"); } catch (e) { return {}; } };
+    return L.onCount(d(new Date(now).toISOString().slice(0, 10)), d(new Date(now - 86400_000).toISOString().slice(0, 10)));
+  }
+
   async webSocketClose(ws, code) {
     this.live = null; this.act = null;          // (counted anew at the next look: a newer socket of the same device may be open)
     // its own linked devices hear at once that this device's connection closed - unless a newer connection of it is open
@@ -633,24 +672,22 @@ export class Hub {
     for (const m of list) {
       const s = L.clean(m, known, now);
       if (!s) { dropped++; continue; }
-      this.sql.exec(`INSERT INTO seen(c, at, first, sightings) VALUES(?, ?, ?, 0)
+      // (written when the device is new and every 8 minutes at most - not with every sighting)
+      const sr = this.sql.exec("SELECT at FROM seen WHERE c = ?", s.c).toArray()[0];
+      if (!sr || (s.t || now) - sr.at >= L.SEEN_WRITE_MS) this.sql.exec(`INSERT INTO seen(c, at, first, sightings) VALUES(?, ?, ?, 0)
         ON CONFLICT(c) DO UPDATE SET at = MAX(at, excluded.at)`, s.c, s.t || now, s.t || now);
       if (s.hello) { took++; continue; }
       if (L.overpriced(s.p, msrp.get(s.a))) { dear++; continue; }      // (a reseller's price is not a restock - logic.js)
-      // (a device from v147 / 1.0.6 posts its sighting here AND on the old crowd channel - the second copy, read there a minute later,
-      // is the same sighting: counted once)
-      if (this.sql.exec("SELECT 1 FROM msgs WHERE ch = ? AND k = ?", L.CH_CROWD, L.crowdKey(s)).toArray().length) { took++; continue; }
-      if (this.rateHit("dev:" + s.c, L.RATE_DEVICE)) { dropped++; continue; }
-      this.sql.exec("UPDATE seen SET sightings = sightings + 1 WHERE c = ?", s.c);
+      if (this.memHit("dev:" + s.c, L.RATE_DEVICE)) { dropped++; continue; }
       // the crowd's line for the devices that read it here (one line per device, product, store and second - whichever way it came)
-      const made = this.sql.exec("INSERT OR IGNORE INTO msgs(ch, at, m, k) VALUES(?, ?, ?, ?) RETURNING id", L.CH_CROWD, now, L.crowdMsg(s), L.crowdKey(s)).toArray()[0];
-      if (made) {
-        const pk = s.a + "|" + s.s, last = this.pushed.get(pk) || 0;
-        if (now - last >= L.CROWD_PUSH_GAP_MS) {
-          this.pushed.set(pk, now);
-          if (this.pushed.size > 5000) this.pushed.clear();
-          this.push(L.CH_CROWD, { id: made.id, at: now, m: L.crowdMsg(s) });
-        }
+      // (the same product at the same store and price within 15 s of the last line: the devices have just been told - not told again, not
+      //  kept again. Another price is always news.)
+      const pk = s.a + "|" + s.s, last = this.pushed.get(pk);
+      if (!last || now - last.at >= L.CROWD_PUSH_GAP_MS || last.p !== s.p) {
+        const made = this.sql.exec("INSERT INTO msgs(ch, at, m) VALUES(?, ?, ?) RETURNING id", L.CH_CROWD, now, L.crowdMsg(s)).one();
+        if (this.pushed.size > 5000) this.pushed.clear();
+        this.pushed.set(pk, { at: now, p: s.p });
+        this.push(L.CH_CROWD, { id: made.id, at: now, m: L.crowdMsg(s) });
       }
       const open = this.sql.exec(`SELECT * FROM events WHERE a = ? AND s = ? AND last_at >= ? ORDER BY id DESC LIMIT 3`,
         s.a, s.s, s.t - L.MERGE_MS).toArray().map(r => ({ ...r, devs: JSON.parse(r.devs || "[]") }));
@@ -659,12 +696,14 @@ export class Hub {
       if (r.isNew) {
         ev.id = this.sql.exec(`INSERT INTO events(a, s, first_at, last_at, p, devs, n) VALUES(?, ?, ?, ?, ?, ?, ?) RETURNING id`,
           ev.a, ev.s, ev.first_at, ev.last_at, ev.p, JSON.stringify(ev.devs), ev.n).one().id;
-      } else {
+      } else if (r.grew || ev.p !== r.was.p || ev.last_at - r.was.last_at >= 5 * 60_000 || ev.first_at !== r.was.first_at) {
         this.sql.exec(`UPDATE events SET first_at = ?, last_at = ?, p = ?, devs = ?, n = ? WHERE id = ?`,
           ev.first_at, ev.last_at, ev.p, JSON.stringify(ev.devs), ev.n, ev.id);
       }
       took++;
-      if (r.confirmedNow) { await this.post(ev); posted++; }
+      // (2026-12-22, owner: only restocks at MSRP or less are announced. Every sighting still reaches the devices - a user with a higher
+      //  cap has his own device look. Confirmed at a higher price and now at MSRP: announced then.)
+      if (ev.n >= L.CONFIRM_DEVICES && !ev.msg && (r.isNew || r.grew || ev.p !== r.was.p) && L.atMsrp(ev.p, msrp.get(s.a))) { await this.post(ev); posted++; }
       else if (r.grew && ev.msg) await this.edit(ev);
     }
     if (took || dropped || dear) this.note(`${src}: ${took} taken, ${dropped} dropped, ${posted} posted` + (dear ? `, ${dear} not a restock (over ${L.OVERPRICED} x the regular price)` : ""));
@@ -722,38 +761,28 @@ export class Hub {
   // ------------------------------------------------------------------------------------------------------------ timed work
   async tick() {
     const now = Date.now(), out = {};
-    out.crowd = await this.readCrowd();
-    if (now - Number(this.kvGet("t15") || 0) >= 15 * 60_000) { this.kvSet("t15", now); out.releases = await this.releases(); this.prune(); }
+    try { this.onSave(now); } catch (e) { this.note("! time on: " + String(e).slice(0, 80)); }
+    if (now - Number(this.kvGet("t15") || 0) >= 15 * 60_000 - 5_000) { this.kvSet("t15", now); out.releases = await this.releases(); this.prune(); }
     // daily at 16:07 UTC (8:07 AM Pacific), once a day
     const d = new Date(now), today = d.toISOString().slice(0, 10);
     if (d.getUTCHours() * 60 + d.getUTCMinutes() >= 16 * 60 + 7 && this.kvGet("daily") !== today) { this.kvSet("daily", today); out.daily = await this.daily(); }
     try { out.links = await this.askLinks(now); } catch (e) { this.note("! link questions: " + String(e).slice(0, 80)); }
-    this.kvSet("tick_at", now);
+    try { await this.warnAllowance(today); } catch (e) { this.note("! allowance: " + String(e).slice(0, 80)); }
     try { this.countSave(); } catch (e) { this.note("! counts: " + String(e).slice(0, 80)); }
     out.told = this.tellActive(now);
     return out;
   }
 
-  async readCrowd() {
-    const since = this.kvGet("ntfy_since") || "15m";
-    let r;
-    try { r = await fetch(`https://ntfy.sh/${CROWD}/json?poll=1&since=${encodeURIComponent(since)}`, { headers: { "User-Agent": "RestalkerRelay" } }); }
-    catch (e) { this.note("! crowd read: " + String(e).slice(0, 80)); return { error: "fetch" }; }
-    if (!r.ok) { if (r.status !== 429 || !this.kvGet("crowd_429")) this.note("! crowd read: " + r.status); this.kvSet("crowd_429", r.status === 429 ? "1" : ""); return { status: r.status }; }
-    this.kvSet("crowd_429", "");
-    const lines = (await r.text()).split("\n").filter(Boolean);
-    const list = []; let last = null;
-    for (const l of lines) {
-      let x; try { x = JSON.parse(l); } catch { continue; }
-      if (x.event !== "message") continue;
-      last = x.id;
-      let m; try { m = JSON.parse(x.message); } catch { continue; }
-      if (m && m.t == null && x.time) m.t = x.time;
-      list.push(m);
-    }
-    if (last) this.kvSet("ntfy_since", last);
-    this.kvSet("crowd_at", Date.now());
-    return list.length ? await this.ingest(list, Date.now(), "crowd") : { took: 0 };
+  /** 50 % and 80 % of the day's free allowance: the server's owner is told once each, in the staff channel (his phone shows a mention). */
+  async warnAllowance(today) {
+    const u = L.allowance(this.countsOut()[today]);
+    const [day, told] = String(this.kvGet("allow_told") || "").split("|");
+    const step = L.allowanceStep(u.pct, day === today ? told : 0);
+    if (!step) return;
+    this.kvSet("allow_told", today + "|" + step);
+    const ch = CFG.channels || {}, who = CFG.owner;
+    await this.dc("POST", `/channels/${ch.staff_reports}/messages`, { content: `${who ? `<@${who}> ` : ""}**The relay has used ${step}% of today's free allowance** (it starts again at 4 PM Pacific). At 100% sharing pauses until then; every device goes on checking and buying by itself.`,
+      allowed_mentions: { parse: [], users: who ? [who] : [] } });
   }
 
   prune() {
@@ -853,28 +882,32 @@ export class Hub {
 
   async daily() {
     const ch = CFG.channels || {};
-    const now = Date.now();
-    const evs = this.sql.exec("SELECT s, n, first_at FROM events WHERE first_at > ?", now - 24 * 3600_000).toArray();
-    const devs = this.sql.exec("SELECT COUNT(*) AS n FROM seen WHERE at > ?", now - 24 * 3600_000).one().n;
-    await this.say(ch.daily_summary, L.dailySummary(evs, devs, now));
+    const now = Date.now(), prods = await this.products();
+    // (2026-12-22: each part by itself - one that fails is noted and never keeps the next ones from being posted)
+    const part = async (name, fn) => { try { return await fn(); } catch (e) { this.note(`! daily ${name}: ` + String(e).slice(0, 100)); return null; } };
+    const evs = this.sql.exec("SELECT a, s, p, n, first_at FROM events WHERE first_at > ?", now - 24 * 3600_000).toArray();
+    const devs = this.checking(now);
+    const yest = this.countsOut()[new Date(now - 86400_000).toISOString().slice(0, 10)];
+    await part("summary", () => this.say(ch.daily_summary, L.dailySummary(evs, devs, now, new Map(prods.filter(p => p.ms).map(p => [p.a, p.ms])), yest ? L.allowanceLine(L.allowance(yest)) : "")));
     // (weekly - Mondays - not the same seven days again every morning: logic.js moversDue)
     let mv = null;
-    if (L.moversDue(now, this.kvGet("movers_at"))) {
-      mv = L.moversText(L.movers(await this.history(), await this.products(), 7, 3));
-      this.kvSet("movers_at", now);
+    await part("movers", async () => {
+      if (!L.moversDue(now, this.kvGet("movers_at"))) return;
+      let base = {}; try { base = JSON.parse(this.kvGet("movers_base") || "{}"); } catch (e) { base = {}; }
+      const m = L.movers(await this.history(), prods, 7, 3, base);
+      mv = L.moversText(m);
+      this.kvSet("movers_at", now); this.kvSet("movers_base", JSON.stringify(m.base));
       if (mv) await this.say(ch.price_movers, mv);
-    }
-    // reports and product suggestions of the last 24 hours -> the private staff channels (and the owner's digest channel)
-    const reps = this.sql.exec("SELECT c, title, note, app, ver, at, text FROM reports WHERE at > ? ORDER BY id", now - 24 * 3600_000).toArray();
-    const rd = L.reportDigest(reps, now);
-    if (rd) await this.say(ch.staff_reports, rd);
-    if (rd && this.env.DIGEST_TOPIC) {
-      const file = reps.map(r => `===== ${new Date(r.at).toISOString()} ${r.app} ${r.ver} device ${r.c}\n${r.title}\n${r.note ? "note: " + r.note + "\n" : ""}\n${r.text}`).join("\n\n");
-      try { await fetch(`https://ntfy.sh/${this.env.DIGEST_TOPIC}`, { method: "PUT", body: file, headers: { Title: `Restalker reports: ${reps.length}`, Filename: "restalker-reports.txt" } }); }
-      catch (e) { this.note("! digest send: " + String(e).slice(0, 80)); }
-    }
+    });
+    // reports and product suggestions of the last 24 hours -> the private staff channels
+    let reps = [];
+    await part("reports", async () => {
+      reps = this.sql.exec("SELECT c, title, note, app, ver, at FROM reports WHERE at > ? ORDER BY id", now - 24 * 3600_000).toArray();
+      const r = await this.say(ch.staff_reports, L.reportDigest(reps, now) || "No problem reports in the last 24 hours.");
+      this.note(`daily staff report: ${reps.length} report(s), ${r && r.id ? "posted" : "NOT posted"}`);
+    });
     const sg = this.sql.exec("SELECT c, a, name FROM suggest WHERE at > ?", now - 24 * 3600_000).toArray();
-    const known0 = new Set((await this.products()).map(p => p.a));
+    const known0 = new Set(prods.map(p => p.a));
     const sd = L.suggestionDigest(sg, known0);
     if (sd) await this.say(ch.staff_suggestions, sd);
     // 1.1.16 / v171 (owner, 2026-12-07: "discord is fine. This can live on an admin channel where only a select team is authorized
@@ -912,7 +945,7 @@ export class Hub {
     const out = {
       active: this.active(now),                      // (heard in the last 30 minutes: "active now")
       trackers24h: this.sql.exec("SELECT src, COUNT(*) AS n FROM tracker_hits WHERE at > ? GROUP BY src ORDER BY n DESC LIMIT 20", now - 24 * 3600_000).toArray(),
-      devices12h: one("SELECT COUNT(*) AS n FROM seen WHERE at > ?", now - 12 * 3600_000),
+      devices12h: one("SELECT COUNT(*) AS n FROM seen WHERE at > ?", now - 12 * 3600_000), checking24h: this.checking(now),
       devicesAll: one("SELECT COUNT(*) AS n FROM seen"),
       sockets: this.state.getWebSockets().length,                                      // devices holding a connection open right now
       lines: one("SELECT COUNT(*) AS n FROM msgs"), syncPerDay: Math.max(this.win.perDay, this.demand(now)), syncNext: L.nextPoll(true, Math.max(this.win.perDay, this.demand(now))),
@@ -922,13 +955,13 @@ export class Hub {
       checkedIn1h: one("SELECT COUNT(*) AS n FROM seen WHERE hb IS NOT NULL AND at > ?", now - 3600_000),            // devices that check in themselves (1.0.4+ / v145+)
       restocks24h: one("SELECT COUNT(*) AS n FROM events WHERE first_at > ?", now - 24 * 3600_000),
       confirmed24h: one("SELECT COUNT(*) AS n FROM events WHERE first_at > ? AND n >= ?", now - 24 * 3600_000, L.CONFIRM_DEVICES),
-      last, crowdReadAt: Number(this.kvGet("crowd_at") || 0), tickAt: Number(this.kvGet("tick_at") || 0),
+      last,
       alarm: await this.state.storage.getAlarm(), discord: !!(CFG.channels && CFG.channels.all_restocks),
     };
     // (2026-12-06: the relay's real work by day and kind - "connect" = a device opening its line, "line_in" = a line a device sent
     //  over it (20 of them count as one request with Cloudflare), "minute" = the relay's own every-minute round, the rest = one
     //  request each; with devicesDay it says how many requests a device costs a day)
-    try { out.work = this.countsOut(); out.reportsHeld = one("SELECT COUNT(*) AS n FROM reports"); out.devices24h = one("SELECT COUNT(*) AS n FROM seen WHERE at > ?", now - 24 * 3600_000); } catch (e) { /* older store */ }
+    try { out.work = this.countsOut(); out.allowance = L.allowance(out.work[new Date(now).toISOString().slice(0, 10)]); out.reportsHeld = one("SELECT COUNT(*) AS n FROM reports"); out.devices24h = one("SELECT COUNT(*) AS n FROM seen WHERE at > ?", now - 24 * 3600_000); } catch (e) { /* older store */ }
     if (withLog) out.log = JSON.parse(this.kvGet("log") || "[]");
     return out;
   }
@@ -996,9 +1029,8 @@ async function interactions(req, env, ctx) {
   if (it.type === 2 && name === "follow") return reply("Choose what Restalker pings you about (pick none to stop the pings):", { components: followMenus(member.roles) });
   if (it.type === 2 && name === "status") {
     const s = await (await hub(env).fetch("https://hub/v1/stats")).json();
-    s.devices12h = `${s.active} active now · ${s.devices12h}`;
     const last = (s.last || []).map(e => `• ${e.name} - ${e.s} ${L.money(e.p)} (${e.n} devices) <t:${Math.floor(e.first_at / 1000)}:R>`).join("\n") || "none yet";
-    return reply(`**Restalker crowd**\nDevices sharing (last 12 h): **${s.devices12h}** · all time: **${s.devicesAll}**\n` +
+    return reply(`**Restalker crowd**\n**${s.active}** active now · **${s.checking24h}** checking in the last 24 h\n` +
       `Restocks spotted (24 h): **${s.restocks24h}** · confirmed: **${s.confirmed24h}**\nLatest confirmed:\n${last}`);
   }
   if (it.type === 2 && name === "link") {
