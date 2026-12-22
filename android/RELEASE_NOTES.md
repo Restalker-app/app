@@ -1,3 +1,15 @@
+# Restalker Mobile 1.1.21 (2026-12-22)
+- Alerts to purchases: when TrackaLacker or another tracker alerts and Amazon already offers it to your account at or under your
+  cap, the app orders straight from that offer - it no longer waits for the slow product page first.
+- Checks come back to speed by themselves: after Amazon slowed the app down it returned to its normal pace one small step a day.
+  Now it returns after half an hour without a refusal.
+- Newer sets are checked more often than old ones. A product that restocks at your price gets full checks again for 24 hours.
+- Favorites: tap the heart on a product. The Favorites view shows only those.
+- Move to set: on a product's page and when adding one. Hearts and sets are the same on every linked device and the PC.
+- A button takes you back to the top of the list.
+- Best Buy: the central products carry Best Buy's own product number, so their pages can be read there.
+- Sharing the app opens its page in Google Play.
+
 # Restalker Mobile 1.1.20 (2026-12-15)
 - Restalker has a new home on the web (github.com/Restalker-app). Every file the app reads from it has a second address -
   Restalker's own permanent one - that is used by itself when the first does not answer. The home can move again without

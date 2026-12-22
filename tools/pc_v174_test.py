@@ -135,7 +135,7 @@ ok("P5 a whole one is left alone", bf.mend_library(lg.append, lambda c: 1 / 0, l
 bf._module_there = mt
 open("slow.py", "w").write("import time,sys\ntime.sleep(4)\nopen('done.txt','w').write('1')\n")
 par = subprocess.Popen([sys.executable, "-c", f"import sys,os;sys.path.insert(0,{os.path.dirname(os.path.abspath(bf.__file__))!r});import browser_fetch as b;b.run_unbroken(['slow.py','-m pip'+' install'])"], cwd=d)
-time.sleep(2.5); n_ = keeper.end_tree(par.pid); gone = not keeper.alive(par.pid) or psutil.Process(par.pid).status() == "zombie"; time.sleep(4)
+time.sleep(2.5); n_ = keeper.end_tree(par.pid); time.sleep(0.5); gone = not keeper.alive(par.pid) or psutil.Process(par.pid).status() == "zombie"; time.sleep(4)
 ok("P6 the program ended in the middle of an install: the install finishes by itself", gone and os.path.exists("done.txt"), (n_, gone))
 class KK(keeper.Keeper):
     def __init__(s): s.folder = d

@@ -76,6 +76,15 @@ A price cap below the product's MSRP + 5 % gets a small amber note under it: a s
 
 **Trackers** lists the restock trackers (TYPA, TrackaLacker, HotStock, NowInStock, Discord), grouped by how they reach the program, each with an on/off switch. Trackers only make the program look sooner; it always buys from its own reading of the store. A switch changed while watching takes effect at the next Start watching.
 
+**New in PC v174 and app 1.1.21:**
+
+- **Favorites**: tap the heart on a product. The *Favorites* view shows only those.
+- **Move to set**: on a product's page (app) or line (PC), and when you add a product. It changes where the product is shown, nothing else. Hearts and sets are the same on every linked device.
+- **On a line of its own** (PC): a product sold on two pages of one store can stand on two lines, each with its own checks and switches.
+- **Watch hours** and **Snooze 3 h** (PC): when Restalker watches, and a pause for restock messages.
+- **Newer sets are checked more often.** A set out for less than a year gets its full share of checks, each further year half of that, never less than an eighth. A product that restocks at your price gets the full share again for 24 hours.
+- **Arrow button**: back to the top of a long list.
+
 **Browsers** lists every browser the program runs, what it does now, what it costs your PC and how many purchases it made. On a slower PC, switch off some of the other buying browsers (Chrome, Edge, Hidden Chrome, Firefox, Camoufox) to save processor and memory. The buying browser and the store reader always stay on.
 
 ## Phone messages and their buttons
@@ -188,6 +197,7 @@ Fair play: Restalker buys each product at most 3 times, counting every linked de
 | Problems shows a number | Open Problems and press the button next to each one |
 | "Amazon's purchase limit reached (seller ...)" | Amazon decides how many of an item one account may buy from one seller. Restalker leaves that seller's offer alone for 6 hours and still buys an offer from another seller at or under your cap. Nothing is locked. To try that seller sooner, choose Buy again for the product. |
 | A red "stalled" dot next to a store | Wait a few minutes (it keeps trying by itself). If it stays red, press Stop, then Start again (next to STOPPED); if it still stays, Download diagnostics and send the file |
+| The page does not answer at all | Press **Close it now** or **Start again** on the page: since v174 a small helper beside the program does this, also when the program itself hangs |
 | A store column says *NOT signed in* | Press Sign in above that store's column, or save its sign-in under Sign-ins |
 | No phone messages | Press Send a test; check the ntfy app is subscribed to exactly the name shown under Phone |
 | The PC is slow | Speed (top bar) to Balanced or Light, or switch some browsers off on the Browsers tab |

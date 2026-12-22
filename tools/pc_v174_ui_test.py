@@ -97,9 +97,10 @@ with sync_playwright() as pw:
     bad = pg.evaluate("""() => [...document.querySelectorAll('#mx a')].filter(a => a.offsetParent && (getComputedStyle(a).cursor !== 'pointer' || !['rgb(9, 105, 218)', 'rgb(180, 35, 24)', 'rgb(255, 255, 255)'].includes(getComputedStyle(a).color))).map(a => a.innerText + ' ' + getComputedStyle(a).color).slice(0, 8)""")
     say("24 everything clickable in the table has the link colour and a hand", not bad, bad)
     say("25 'Refresh links' instead of 'find at the other stores'", "find at the other stores" not in pg.content().split("<script")[0] and pg.locator('#mx a:has-text("Refresh links")').count() > 0)
-    pg.set_viewport_size({"width": 1500, "height": 420}); pg.evaluate("window.scrollTo(0, 900)"); pg.wait_for_timeout(300); v1 = pg.is_visible("#mxTop"); 
-    if v1: pg.click("#mxTop"); pg.wait_for_function("window.scrollY < 2", timeout=6000)
-    say("26 the back-to-top button appears after scrolling and works", v1 and pg.evaluate("window.scrollY") < 2)
+    pg.set_viewport_size({"width": 1500, "height": 700}); pg.wait_for_timeout(300); v0 = pg.is_visible("#mxTop"); pg.mouse.move(700, 600); pg.mouse.wheel(0, 900); pg.wait_for_timeout(700); v1 = pg.is_visible("#mxTop")      # (the mouse wheel, as you do it)
+    pos = "Math.max(window.scrollY, (document.getElementById('pagebody') || {scrollTop: 0}).scrollTop)"
+    if v1: pg.click("#mxTop"); pg.wait_for_function(pos + " < 2", timeout=6000)
+    say("26 the back-to-top button appears after scrolling and works", not v0 and v1 and pg.evaluate(pos) < 2, (v0, v1, pg.evaluate(pos)))
     say("27 no error on the page", not errs, errs[:3])
     b.close()
 print("ALL PASS" if all(out) else "SOME FAILED", f"{sum(out)}/{len(out)}"); os._exit(0 if all(out) else 1)

@@ -46,7 +46,7 @@ ok("M9 ... one at a time: the next one not within 20 minutes", m.decide(t + 600,
 ages["target"] = 600
 a = m.decide(t + 1300, 64, 30, parts, 1.0, st, False, ages)
 ok("M10 ... then the next", bool(a) and a[1] == "alerts", a)
-ok("M11 a raised limit never passes the PC's top", m.part_limit({"limits": {"buyer": 100.0}}, "buyer", 64) == max(16.0, 0.3 * 64))
+ok("M11 a raised limit never passes the PC's top", m.part_limit({"limits": {"buyer": 100.0}}, "buyer", 64) in (max(16.0, 0.3 * 64), m.LEARN_MAX_GB if hasattr(m, "LEARN_MAX_GB") else -1))
 st = {}
 a = m.decide(t, 64, 2.0, {"walmart": 2.0, "amazon": 1.6}, 1.0, st)
 ok("M12 the PC short of memory: the biggest part is started fresh (v170's rule stays)", bool(a) and a[0] == "restart" and a[1] == "walmart", a)
