@@ -85,6 +85,18 @@ for i in range(10):
     ok2 = bool(r2 and up)
     print("PASS" if ok2 else "FAIL", ("open after close", i, ok2), flush=True)
     res.append(("close", i, frozen, ok and ok2, ""))
+# ---- v174: the library that drives the browsers is damaged (what an install ended half way leaves): the next start puts it back
+chk = lambda: subprocess.run(["py", "-c", "import playwright.sync_api"], capture_output=True).returncode == 0
+print("library whole after all rounds:", chk(), flush=True)
+wait(lambda: not any("-m pip install" in " ".join(p.info["cmdline"] or []) for p in psutil.process_iter(["cmdline"])), 240)
+res.append(("library", 0, False, chk(), "whole after 20 rounds")); print("PASS" if res[-1][3] else "FAIL", res[-1], flush=True)
+h = helper(); b0 = (call(B + "/api/status") or {}).get("boot")
+where = subprocess.run(["py", "-c", "import playwright,os;print(os.path.dirname(playwright.__file__))"], capture_output=True, text=True).stdout.strip()
+h("close", True); wait(lambda: (h("state") or {}).get("state") == "closed", 60); time.sleep(2)
+shutil.rmtree(os.path.join(where, "sync_api"), ignore_errors=True); broken = not chk()
+h("again", True); new_boot(b0); t = time.time(); back = wait(chk, 300)
+res.append(("library", 1, False, bool(broken and back), f"damaged on purpose, put back {time.time() - t:.0f} s after the start")); print("PASS" if res[-1][3] else "FAIL", res[-1], flush=True)
+wait(lambda: not any("-m pip install" in " ".join(p.info["cmdline"] or []) for p in psutil.process_iter(["cmdline"])), 240)
 time.sleep(5)
 print("helpers running:", [p.pid for p in psutil.process_iter(["cmdline"]) if "keeper.py" in " ".join(p.info["cmdline"] or [])])
 print(open(os.path.join(F, "restalker_restart.log"), encoding="utf-8", errors="replace").read()[-9000:])

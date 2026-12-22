@@ -120,4 +120,25 @@ d = tempfile.mkdtemp(); open(os.path.join(d, "start_app.bat"), "w").write("@echo
 r = keeper.start_file(d, export.START_BAT); b = open(os.path.join(d, "start_app.bat"), "rb").read()
 ok("K1 an old start file is replaced, the old one kept", r == "new" and b.count(b"\r\n") == b.count(b"\n") > 10 and b"pause\n" in open(os.path.join(d, "start_app_old.bat"), "rb").read())
 ok("K2 the current one is left alone", keeper.start_file(d, export.START_BAT) == "same")
+# ---- installs that are never left half done, and a broken browser library put back
+import browser_fetch as bf, subprocess, psutil, lifeline
+os.chdir(d); ran = []
+bf._stamp("camoufox"); os.environ.pop("RK_NO_ENGINE_INSTALL", None); mt = bf._module_there; bf._module_there = lambda n: True
+bf.INSTALLS["camoufox"].update(state="not installed yet", tried=False)
+ok("P1 a part put in place this week is not installed again at the next start", bf.start_engine_install("camoufox") is False and bf.INSTALLS["camoufox"]["state"] == "ready")
+json.dump({"camoufox": time.time() - 8 * 86400}, open(bf.INSTALL_STAMP, "w")); bf.INSTALLS["camoufox"].update(state="not installed yet", tried=False)
+ok("P2 after a week it is brought up to date", bf.start_engine_install("camoufox", runner=lambda c: (ran.append(c), (0, ""))[1]) is True); time.sleep(0.5)
+ok("P3 ... with the built-in browser its library then asks for", ran[-1] == ["-m", "playwright", "install", "chromium"] and len(ran) == 3, ran)
+have = [False]; ran.clear(); lg = []
+ok("P4 a broken browser library is put back", bf.mend_library(lg.append, lambda c: (ran.append(c), have.__setitem__(0, True), (0, ""))[2], lambda n: have[0]) is True and ran[0][:4] == ["-m", "pip", "install", "--force-reinstall"] and "back" in lg[-1])
+ok("P5 a whole one is left alone", bf.mend_library(lg.append, lambda c: 1 / 0, lambda n: True) is False)
+bf._module_there = mt
+open("slow.py", "w").write("import time,sys\ntime.sleep(4)\nopen('done.txt','w').write('1')\n")
+par = subprocess.Popen([sys.executable, "-c", f"import sys,os;sys.path.insert(0,{os.path.dirname(os.path.abspath(bf.__file__))!r});import browser_fetch as b;b.run_unbroken(['slow.py','-m pip'+' install'])"], cwd=d)
+time.sleep(2.5); n_ = keeper.end_tree(par.pid); gone = not keeper.alive(par.pid) or psutil.Process(par.pid).status() == "zombie"; time.sleep(4)
+ok("P6 the program ended in the middle of an install: the install finishes by itself", gone and os.path.exists("done.txt"), (n_, gone))
+class KK(keeper.Keeper):
+    def __init__(s): s.folder = d
+json.dump({"pid": os.getpid() + 1, "at": time.time()}, open(keeper.PRESSED, "w"))
+ok("P7 a button pressed on the new copy's page: the older helper stops", KK().pressed_since(time.time() - 5) and not KK().pressed_since(time.time() + 5))
 print("ALL PASS" if all(out) else "SOME FAILED", f"{sum(out)}/{len(out)}"); os._exit(0 if all(out) else 1)
