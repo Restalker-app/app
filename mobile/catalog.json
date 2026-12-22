@@ -1,6 +1,24 @@
 {
 "v": 1,
 "made": "2026-11-18",
+"kinds": [
+[
+"gift_bundle",
+"Gift Bundle"
+],
+[
+"scene_box",
+"Scene Box"
+],
+[
+"starter_kit",
+"Starter Kit"
+],
+[
+"draft_night",
+"Draft Night Box"
+]
+],
 "products": [
 {
 "a": "B07VQ2NF7D",
@@ -290,7 +308,8 @@
 },
 {
 "s": "Best Buy",
-"u": "https://www.bestbuy.com/product/wizards-of-the-coast-magic-the-gathering-assassins-creed-collector-booster-box-12-packs-120-magic-cards/JJ8VP7QWJ9"
+"u": "https://www.bestbuy.com/product/wizards-of-the-coast-magic-the-gathering-assassins-creed-collector-booster-box-12-packs-120-magic-cards/JJ8VP7QWJ9/sku/6577588",
+"fx": 1797933600000
 }
 ],
 "ms": 279.99,
@@ -474,7 +493,8 @@
 },
 {
 "s": "Best Buy",
-"u": "https://www.bestbuy.com/product/wizards-of-the-coast-magic-the-gathering-reality-fracture-collector-booster/JJ8VP7ZRGT"
+"u": "https://www.bestbuy.com/product/wizards-of-the-coast-magic-the-gathering-reality-fracture-collector-booster/JJ8VP7ZRGT/sku/6678189",
+"fx": 1797933600000
 },
 {
 "s": "Walmart",
@@ -502,7 +522,8 @@
 },
 {
 "s": "Best Buy",
-"u": "https://www.bestbuy.com/product/wizards-of-the-coast-magic-the-gathering-tcg-reality-fracture-collector-booster-box/JJ8VP7ZRYX"
+"u": "https://www.bestbuy.com/product/wizards-of-the-coast-magic-the-gathering-reality-fracture-collector-booster-box-12-packs/JJ8VP7ZRYS/sku/6678192",
+"fx": 1797933600000
 },
 {
 "s": "GameStop",
@@ -530,7 +551,8 @@
 },
 {
 "s": "Best Buy",
-"u": "https://www.bestbuy.com/product/wizards-of-the-coast-magic-the-gathering-reality-fracture-secret-lair-bundle/JJ8VP7ZRRC"
+"u": "https://www.bestbuy.com/product/wizards-of-the-coast-magic-the-gathering-reality-fracture-secret-lair-bundle/JJ8VP7ZRRC/sku/13252962",
+"fx": 1797933600000
 },
 {
 "s": "GameStop",
@@ -582,7 +604,8 @@
 },
 {
 "s": "Best Buy",
-"u": "https://www.bestbuy.com/product/wizards-of-the-coast-magic-the-gathering-star-trek-beam-me-up-bundle/JJ8VP7ZYF7"
+"u": "https://www.bestbuy.com/product/wizards-of-the-coast-magic-the-gathering-star-trek-beam-me-up-bundle/JJ8VP7ZYF7/sku/6686939",
+"fx": 1797933600000
 },
 {
 "s": "GameStop",
@@ -610,7 +633,8 @@
 },
 {
 "s": "Best Buy",
-"u": "https://www.bestbuy.com/product/wizards-of-the-coast-magic-the-gathering-star-trek-collector-booster/JJ8VP7ZY5J"
+"u": "https://www.bestbuy.com/product/wizards-of-the-coast-magic-the-gathering-star-trek-collector-booster/JJ8VP7ZY5J/sku/6686925",
+"fx": 1797933600000
 },
 {
 "s": "Walmart",
@@ -630,7 +654,8 @@
 "sx": [
 {
 "s": "Best Buy",
-"u": "https://www.bestbuy.com/product/wizards-of-the-coast-magic-the-gathering-star-trek-collector-booster-box-12-packs/JJ8VP7ZYQC"
+"u": "https://www.bestbuy.com/product/wizards-of-the-coast-magic-the-gathering-star-trek-collector-booster-box-12-packs/JJ8VP7ZYQC/sku/6686924",
+"fx": 1797933600000
 },
 {
 "s": "GameStop",
@@ -690,7 +715,8 @@
 },
 {
 "s": "Best Buy",
-"u": "https://www.bestbuy.com/product/wizards-of-the-coast-magic-the-gathering-the-hobbit-collector-booster-box-12-packs/JJ8VP7KQJ9"
+"u": "https://www.bestbuy.com/product/wizards-of-the-coast-magic-the-gathering-the-hobbit-collector-booster-box-12-packs/JJ8VP7KQJ9/sku/6678107",
+"fx": 1797933600000
 },
 {
 "s": "GameStop",
@@ -718,7 +744,8 @@
 },
 {
 "s": "Best Buy",
-"u": "https://www.bestbuy.com/product/wizards-of-the-coast-magic-the-gathering-the-hobbit-gift-bundle/JJ8VP7KQ2T"
+"u": "https://www.bestbuy.com/product/wizards-of-the-coast-magic-the-gathering-the-hobbit-gift-bundle/JJ8VP7KQ2T/sku/13164547",
+"fx": 1797933600000
 },
 {
 "s": "GameStop",

@@ -16,8 +16,8 @@ UA = "DiscordBot (https://github.com/Restalker-app/app, 1)"
 
 VIEW, SEND, HISTORY, THREADS_PUB, SEND_IN_THREADS, REACT = 1 << 10, 1 << 11, 1 << 16, 1 << 35, 1 << 38, 1 << 6
 MANAGE_MESSAGES, KICK, MODERATE = 1 << 13, 1 << 1, 1 << 40
-STORES = ["Amazon", "Target", "Walmart", "Best Buy", "GameStop", "TCGplayer"]
-STORE_CH = {"Amazon": "amazon", "Target": "target", "Walmart": "walmart", "Best Buy": "best-buy", "GameStop": "gamestop", "TCGplayer": "tcgplayer"}
+STORES = ["Amazon", "Target", "Walmart", "Best Buy", "GameStop"]      # (TCGplayer is a marketplace, not a store: owner, 2026-12-22)
+STORE_CH = {"Amazon": "amazon", "Target": "target", "Walmart": "walmart", "Best Buy": "best-buy", "GameStop": "gamestop"}
 MARK = "⁣"   # an invisible mark at the end of the bot's own intro messages (so a second run finds them and does not post again)
 
 
@@ -50,6 +50,8 @@ def main():
     if not guilds: raise SystemExit("The bot is not in a server named Restalker.")
     g = guilds[0]["id"]
     say("server: Restalker")
+    try: owner = call("GET", f"/guilds/{g}").get("owner_id")
+    except RuntimeError: owner = None
 
     # ---- roles: one per set (newest first) and per store; Moderator. All pingable by the bot only (mentionable for it).
     years = {}
@@ -118,10 +120,10 @@ def main():
     ch["rules"] = channel("rules", start, "Server rules - power back to the players")
     ch["get_roles"] = channel("get-roles", start, "Choose which sets and stores Restalker pings you about")
     ch["install"] = channel("install-restalker", start, "Download Restalker for your PC and your Android phone")
-    ch["all_restocks"] = channel("all-restocks", alerts, "Every restock confirmed by 2+ Restalker devices. Discuss in a thread under the alert.")
-    stores = {s: channel(STORE_CH[s], alerts, f"Restocks at {s}, confirmed by 2+ Restalker devices") for s in STORES}
-    ch["price_movers"] = channel("price-movers", market, "Daily: the biggest TCG price drops and rises")
-    ch["daily_summary"] = channel("daily-summary", market, "Daily: restocks spotted, stores, devices sharing")
+    ch["all_restocks"] = channel("all-restocks", alerts, "Restocks at MSRP or less, confirmed by 2+ Restalker devices. Discuss in a thread under the alert.")
+    stores = {s: channel(STORE_CH[s], alerts, f"Restocks at {s} at MSRP or less, confirmed by 2+ Restalker devices") for s in STORES}
+    ch["price_movers"] = channel("price-movers", market, "Mondays: prices that crossed MSRP, moved 3% or more in the week, or drifted 10% since last listed")
+    ch["daily_summary"] = channel("daily-summary", market, "Daily: restocks at MSRP or less, stores, devices checking")
     # (the server's own #general goes into COMMUNITY)
     gen = next((c for c in chans if c["name"] == "general" and c["type"] == 0), None)
     if gen and gen.get("parent_id") != community:
@@ -130,7 +132,12 @@ def main():
     channel("pulls-and-showcase", community, "Show what you opened")
     channel("deck-building", community, "Decks, ideas, questions")
     channel("local-stock-reports", community, "Seen stock in a shop near you? Say where and what.")
-    channel("fair-trades", community, "Trades and sales at or under MSRP only")
+    ch["fair_trades"] = channel("fair-trades", community, "Talk about trades. Post what you sell in #selling and what you look for in #buying")
+    # (2026-12-22, owner: "The fair trades channel should also have a separate spot for both selling and buying, where users can make
+    #  posts and initiate messages to make deals") - two places where every offer is a post of its own with its own replies
+    tags = ["Collector box", "Play box", "Bundle", "Commander deck", "Singles", "Trade only"]
+    ch["selling"] = channel("selling", community, "One post per offer: what you have, its condition, your price (MSRP or less) or what you want for it. Never post your address or payment details.", 15, tags)
+    ch["buying"] = channel("buying", community, "One post per wish: what you look for and what you pay (MSRP or less) or trade. Never post your address or payment details.", 15, tags)
     channel("help", help_, "Ask anything - one thread per question", 15, ["Install", "Phone", "PC", "Buying"])
     channel("bug-reports", help_, "Something wrong? One post per problem", 15, ["PC", "Phone", "Discord"])
     channel("feature-requests", help_, "Ideas - upvote the ones you want", 15, ["PC", "Phone", "Discord"])
@@ -152,6 +159,25 @@ def main():
         if any(o["id"] == me and o.get("allow") == bot_allow for o in cur.get("permission_overwrites", [])): continue
         call("PUT", f"/channels/{cid}/permissions/{me}", {"type": 1, "allow": bot_allow, "deny": "0"})
     say("bot may post in the read-only channels:", len(ro))
+
+    # (the topics of the bot's own alert channels say what they really hold)
+    for cid, topic in [(ch["all_restocks"], "Restocks at MSRP or less, confirmed by 2+ Restalker devices. Discuss in a thread under the alert."),
+                       (ch["price_movers"], "Mondays: prices that crossed MSRP, moved 3% or more in the week, or drifted 10% since last listed"),
+                       (ch["daily_summary"], "Daily: restocks at MSRP or less, stores, devices checking"),
+                       (ch["fair_trades"], "Talk about trades. Post what you sell in #selling and what you look for in #buying")]:
+        cur = next((c for c in chans if c["id"] == cid), {})
+        if (cur.get("topic") or "") != topic:
+            try: call("PATCH", f"/channels/{cid}", {"topic": topic})
+            except RuntimeError as e: say("! topic not set:", str(e)[:120])
+    # ---- the staff channels: may the bot read and write there, and when was the last daily report posted?
+    for name, cid in (("staff-reports", ch["staff_reports"]), ("product-suggestions", ch["staff_suggestions"])):
+        try:
+            ms = [m for m in call("GET", f"/channels/{cid}/messages?limit=20") if m["author"]["id"] == me]
+            say(f"{name}: the bot can read it; its newest message there:", ms[0]["timestamp"][:16] if ms else "none in the last 20")
+        except RuntimeError as e:
+            say(f"! {name}: the bot can NOT read it:", str(e)[:140])
+            try: call("PUT", f"/channels/{cid}/permissions/{me}", {"type": 1, "allow": bot_allow, "deny": "0"}); say(f"{name}: the bot's permission set")
+            except RuntimeError as e2: say(f"! {name}: the permission could not be set:", str(e2)[:140])
 
     # ---- the bot's intro messages (once each)
     def intro(cid, body, pin=False):
@@ -176,7 +202,7 @@ def main():
     intro(ch["welcome"], {"content":
         "**Welcome to Restalker.** Sought-after Magic products sell out in minutes and scalpers get there first. Restalker watches the "
         "stores for you on your PC and your phone - and every Restalker that spots a restock tells all the others at once.\n\n"
-        f"• <#{ch['all_restocks']}>: every restock that 2 or more Restalker devices saw, with the price, the MSRP and the TCG price.\n"
+        f"• <#{ch['all_restocks']}>: restocks at MSRP or less that 2 or more Restalker devices saw, with the TCG price.\n"
         f"• <#{ch['get_roles']}>: choose the sets and stores you want to be pinged about.\n"
         f"• <#{ch['install']}>: get Restalker for your PC and your Android phone.\n"
         f"• <#{ch['rules']}>: the few rules here.\n\n"
@@ -185,19 +211,19 @@ def main():
     intro(ch["rules"], {"content":
         "**Rules**\n1. No reselling above MSRP, and no scalper or resale links.\n2. No other bots or scripts posting stock here.\n"
         "3. Alert channels are read-only - talk about a restock in a thread under its alert.\n4. Be kind; no spam, no scams. "
-        "Moderators may remove posts and people who break these.\n5. Trades in #fair-trades at or under MSRP only."})
+        "Moderators may remove posts and people who break these.\n5. Offers in #selling and #buying at or under MSRP only. Restalker is not part of any deal - be careful who you pay."})
     intro(ch["install"], {"content":
-        f"**Restalker for Android** (v{ph.get('version')}): open this on your phone and install the APK - after that it updates itself.\n"
-        "https://github.com/Restalker-app/app/releases/latest\n\n"
-        f"**Restalker for Windows** ({pc.get('version')}): the PC program that watches Amazon, Best Buy, Walmart, GameStop and Target "
-        "and buys under your cap. It is not public yet - ask in the help forum.\n\n"
-        "Link your phone to the PC (Settings, Scan the desktop's QR code) and they share products and never buy the same thing twice."})
+        "**Restalker for Android**: install it from Google Play - it updates itself from there.\n"
+        "https://play.google.com/store/apps/details?id=com.restalker.mobile\n\n"
+        f"**Restalker for Windows** ({pc.get('version')}): the PC program that watches Amazon, Best Buy, Walmart, GameStop and Target.\n"
+        "https://restalker-relay.restalker.workers.dev/dl/pc\n\n"
+        "Link your phone to the PC (Settings, Linked devices) and they share products and never buy the same thing twice."})
     intro(ch["get_roles"], {"content":
         "**Choose your pings.** Tap the button and pick the sets and stores you care about - a restock then pings only the people "
         "following that set or store. Pick nothing to stop the pings. (You can also type /follow anywhere.)",
         "components": [{"type": 1, "components": [{"type": 2, "style": 1, "label": "Choose my pings", "custom_id": "follow:open"}]}]}, pin=True)
     intro(ch["all_restocks"], {"content":
-        "Restocks appear here the moment 2 or more Restalker devices have seen them, with the price next to the MSRP and the TCG "
+        "Restocks at MSRP or less appear here the moment 2 or more Restalker devices have seen them, with the price next to the MSRP and the TCG "
         "price. The count goes up as more devices see it. Restalker devices never buy on the crowd's word - each one looks itself."}, pin=True)
     intro(ch["release_notes"], {"content": f"Current versions: PC {pc.get('version')} · Android {ph.get('version')}. New versions are posted here."})
 
@@ -214,7 +240,7 @@ def main():
     # ---- one invite that never runs out (the app and the PC show it: "Restalker on Discord")
     inv = next((i for i in call("GET", f"/channels/{ch['welcome']}/invites") if (i.get("inviter") or {}).get("id") == me and not i.get("max_age")), None)
     if not inv: inv = call("POST", f"/channels/{ch['welcome']}/invites", {"max_age": 0, "max_uses": 0, "unique": False}); say("invite made")
-    cfg = {"guild": g, "invite": "https://discord.gg/" + inv["code"], "channels": {**ch, "stores": stores},
+    cfg = {"guild": g, "owner": owner, "invite": "https://discord.gg/" + inv["code"], "channels": {**ch, "stores": stores},
            "roles": {"sets": set_roles, "stores": store_roles, "setGroups": [sets[i:i + 25] for i in range(0, len(sets), 25)], "moderator": mod, "linked": linked}}
     json.dump(cfg, open(out, "w"), indent=1)
     say("config written:", len(set_roles), "set roles,", len(store_roles), "store roles,", len(ch) + len(stores), "channels")

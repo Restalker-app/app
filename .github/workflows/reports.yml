@@ -14,6 +14,9 @@ on:
       s:
         description: "the owner's signature"
         required: true
+      before:
+        description: "the next page: only reports older than this number (0 = the newest)"
+        default: "0"
       clear:
         description: "1 = only remove the branch owner-reports (after the owner's side has read it)"
         default: ""
@@ -29,6 +32,7 @@ jobs:
       SINCE: ${{ github.event.inputs.since }}
       T: ${{ github.event.inputs.t }}
       S: ${{ github.event.inputs.s }}
+      BEFORE: ${{ github.event.inputs.before }}
     steps:
       - name: Remove the handed-on answer
         if: ${{ github.event.inputs.clear == '1' }}
@@ -47,9 +51,11 @@ jobs:
           req = urllib.request.Request(f"https://api.cloudflare.com/client/v4/accounts/{A}/workers/subdomain", headers={"Authorization": "Bearer " + T})
           sub = json.load(urllib.request.urlopen(req, timeout=30))["result"]["subdomain"]
           since, t, s = os.environ["SINCE"].strip(), os.environ["T"].strip(), os.environ["S"].strip()
+          before = os.environ.get("BEFORE", "0").strip() or "0"
+          if not re.fullmatch(r"\d{1,12}", before): before = "0"
           if not (re.fullmatch(r"\d{1,16}", since) and re.fullmatch(r"\d{1,16}", t) and re.fullmatch(r"[A-Za-z0-9_-]{100,800}", s)):
               print("NOT READ - the inputs are not a signed request"); open("out/not_read.txt", "w").write("inputs"); raise SystemExit(0)
-          r = urllib.request.Request(f"https://restalker-relay.{sub}.workers.dev/v1/owner/reports?since={since}&t={t}&s={s}", headers={"User-Agent": "restalker-owner"})
+          r = urllib.request.Request(f"https://restalker-relay.{sub}.workers.dev/v1/owner/reports?since={since}&t={t}&s={s}&before={before}", headers={"User-Agent": "restalker-owner"})
           try:
               body = urllib.request.urlopen(r, timeout=60).read()
           except urllib.error.HTTPError as e:
@@ -57,7 +63,7 @@ jobs:
               print("NOT READ - the relay refused:", e.code); open("out/not_read.txt", "w").write(str(e.code)); raise SystemExit(0)
           d = json.loads(body)
           open("out/reports.sealed.json", "wb").write(body)
-          print("reports handed on (sealed):", d.get("n"))
+          print("reports handed on (sealed):", d.get("n"), "- next page before:", d.get("next"))
           PY
       - name: Hand the sealed answer on (branch owner-reports, replaced each time - no history is kept)
         if: ${{ github.event.inputs.clear != '1' }}

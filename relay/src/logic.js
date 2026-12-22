@@ -3,7 +3,8 @@
 // A sighting is only ever a reason for a device to LOOK; nothing is bought on the crowd's word. Shared data stays product, store,
 // price and time - nothing personal.
 
-export const STORES = ["Amazon", "Target", "Walmart", "Best Buy", "GameStop", "TCGplayer"];
+// (2026-12-22, owner: "Tcg player should not be listed as a store" - it is a marketplace: only its lowest price is shown)
+export const STORES = ["Amazon", "Target", "Walmart", "Best Buy", "GameStop"];
 export const MERGE_MS = 20 * 60_000;        // sightings of the same product + store within 20 min are one restock
 export const CONFIRM_DEVICES = 2;           // posted to Discord once this many different devices saw it
 export const MAX_AGE_MS = 30 * 60_000;      // older sightings are history, not news
@@ -42,14 +43,14 @@ export function merge(events, sg) {
     const ev = { id: null, a: sg.a, s: sg.s, first_at: sg.t, last_at: sg.t, p: sg.p, devs: [sg.c], n: 1 };
     return { ev, isNew: true, grew: true, confirmedNow: CONFIRM_DEVICES <= 1 };
   }
-  const ev = { ...open, devs: [...open.devs] };
+  const ev = { ...open, devs: [...open.devs] }, was = { p: open.p, last_at: open.last_at, first_at: open.first_at };
   const grew = !ev.devs.includes(sg.c);
   if (grew) ev.devs.push(sg.c);
   ev.n = ev.devs.length;
   ev.last_at = Math.max(ev.last_at, sg.t);
   ev.first_at = Math.min(ev.first_at, sg.t);
   if (sg.p != null) ev.p = sg.p;
-  return { ev, isNew: false, grew, confirmedNow: grew && ev.n === CONFIRM_DEVICES };
+  return { ev, was, isNew: false, grew, confirmedNow: grew && ev.n === CONFIRM_DEVICES };
 }
 
 /** The product's link at that store: Amazon by its code, others from the central list (null when not known). */
@@ -89,7 +90,8 @@ export function restockMessage(ev, prod, tcg, ping, paid) {
   let price = money(ev.p);
   const vs = [];
   if (msrp) vs.push(`MSRP ${money(msrp)}`);
-  if (tcg) vs.push(`TCG ${money(tcg)}`);
+  const tl = tcg ? paidLink(storeLink(prod, "TCGplayer", ev.a), "TCGplayer", paid) : { url: null, paid: false };
+  if (tcg) vs.push(tl.url ? `[TCG ${money(tcg)}](${tl.url})` : `TCG ${money(tcg)}`);
   if (vs.length) price += `  (${vs.join(" · ")})`;
   const pl = paidLink(storeLink(prod, ev.s, ev.a), ev.s, paid);
   const link = pl.url;
@@ -101,11 +103,10 @@ export function restockMessage(ev, prod, tcg, ping, paid) {
       { name: "Price", value: price, inline: true },
       { name: "Seen by", value: `${ev.n} Restalker device${ev.n === 1 ? "" : "s"}`, inline: true },
     ],
-    footer: { text: "Restalker crowd · each device looks for itself before buying - nothing is bought on the crowd's word" },
-    timestamp: new Date(ev.first_at).toISOString(),
   };
   if (link) embed.url = link;
-  if (pl.paid) embed.footer.text += " · paid link: Restalker may earn a commission (your price is the same)";
+  // (2026-12-22, owner: the line under the post repeated what everyone knows, and the post's own time - removed. Only a paid link says so.)
+  if (pl.paid || tl.paid) embed.footer = { text: "#ad · paid link: Restalker may earn a commission (your price is the same)" };
   // (owner, 2026-11-19: "I like showing the images more than the long URLs. This image should be slightly smaller though. Just
   //  enough for people to be able to see the product") - the central list's 200 px photo, shown as the post's picture; the name is the link
   if (prod && typeof prod.i === "string" && prod.i.startsWith("https://")) embed.image = { url: prod.i };
@@ -117,44 +118,88 @@ export function restockMessage(ev, prod, tcg, ping, paid) {
   };
 }
 
-/** Yesterday in one message: restocks (confirmed ones and all), by store, devices heard. */
-export function dailySummary(events, devicesHeard, now) {
-  const day = events.filter(e => now - e.first_at <= 24 * 3600_000);
-  const conf = day.filter(e => e.n >= CONFIRM_DEVICES);
-  const byStore = {};
-  for (const e of day) byStore[e.s] = (byStore[e.s] || 0) + 1;
-  const stores = Object.entries(byStore).sort((x, y) => y[1] - x[1]).map(([s, n]) => `${s} ${n}`).join(" · ") || "none";
-  return `**The last 24 hours**\nRestocks spotted: **${day.length}** (confirmed by 2+ devices: **${conf.length}**)\nBy store: ${stores}\n` +
-    `Restalker devices sharing: **${devicesHeard}**`;
+/** At or under the regular price? (2026-12-22, owner: "The whole point is to limit this to msrp only".) A product whose regular price
+ *  is not known, or a sighting without a price, is not announced: nobody can say it is a fair one. */
+export function atMsrp(price, msrp) {
+  const p = Number(price), m = Number(msrp);
+  return price != null && msrp != null && Number.isFinite(p) && Number.isFinite(m) && m > 0 && p <= m + 0.005;
 }
 
-/** TCG price movers over the last [days] days from the central history ({asin: [[day, price, sold], ...]}): biggest drops and rises,
- *  at least [minPct] %. -> {drops: [{a, name, from, to, pct}], rises: [...]} (3 each at most). */
-export function movers(hist, products, days = 7, minPct = 3) {
-  const out = [];
+/** The last 24 hours in one message. [events]: what was spotted, [msrp]: Map product -> regular price, [use]: the allowance line. */
+export function dailySummary(events, devices, now, msrp, use) {
+  const day = events.filter(e => now - e.first_at <= 24 * 3600_000);
+  const fair = msrp ? day.filter(e => atMsrp(e.p, msrp.get(e.a))) : day;
+  const conf = fair.filter(e => e.n >= CONFIRM_DEVICES);
+  const byStore = {};
+  for (const e of fair) byStore[e.s] = (byStore[e.s] || 0) + 1;
+  const stores = Object.entries(byStore).sort((x, y) => y[1] - x[1]).map(([s, n]) => `${s} ${n}`).join(" · ") || "none";
+  return `**The last 24 hours**\nRestocks at MSRP or less: **${fair.length}** (confirmed by 2+ devices: **${conf.length}**)\nBy store: ${stores}\n` +
+    `Restalker devices checking: **${devices}**` + (use ? `\n${use}` : "");
+}
+
+// ---- how long each device really checked (2026-12-22, owner: the summary showed 80 devices, there were about a dozen - test phones and
+// Google's review machines open the app for a few minutes). A device counts for a day once it was connected ON_MIN_MS in all.
+export const ON_MIN_MS = 60 * 60_000;
+export function onAdd(map, c, ms) {
+  if (!c || !(ms > 0)) return map;
+  map[c] = Math.min(86400_000, Math.round((map[c] || 0) + ms));
+  return map;
+}
+export const onCount = (...maps) => {
+  const sum = {};
+  for (const m of maps) for (const [c, ms] of Object.entries(m || {})) sum[c] = (sum[c] || 0) + ms;
+  return Object.values(sum).filter(ms => ms >= ON_MIN_MS).length;
+};
+
+// ---- the free plan's daily allowance (Cloudflare: 100,000 requests and 100,000 saved rows a day, from 00:00 UTC)
+export const FREE_DAY = 100_000;
+export function allowance(work) {
+  const w = work || {};
+  let req = 0;
+  for (const [k, n] of Object.entries(w)) if (k !== "rows") req += k === "line_in" ? n / 20 : n;
+  const rows = w.rows || 0;
+  return { req: Math.ceil(req), rows, pct: Math.round(Math.max(req, rows) / FREE_DAY * 1000) / 10 };
+}
+export const allowanceLine = u => `Relay's free daily allowance used: **${u.pct}%**`;
+/** The warning step just reached (50 or 80), or 0. [told] = the highest one already told today. */
+export const allowanceStep = (pct, told) => { const s = pct >= 80 ? 80 : pct >= 50 ? 50 : 0; return s > (Number(told) || 0) ? s : 0; };
+
+/** The weekly TCG price movers from the central history ({asin: [[day, price, sold], ...]}). Listed (2026-12-22, one fixed rule):
+ *  1. "crossed": the price went from above MSRP to MSRP or less (or back above) since it was last looked at;
+ *  2. "moved": [minPct] % or more in [days] days - the 3 biggest drops and rises;
+ *  3. "drift": slower, but [driftPct] % or more since the price it was last listed at (owner: 1 % a week for 10 weeks "would never be
+ *     caught"). [base]: {asin: price when last listed} -> what is left is measured from there, so nothing slips through and nothing
+ *     is listed twice for the same move.
+ *  -> {drops, rises, crossed, drift, base (the new one)} */
+export function movers(hist, products, days = 7, minPct = 3, base = {}, driftPct = 10) {
+  const all = [], next = { ...base };
   for (const [a, pts] of Object.entries(hist || {})) {
     if (!Array.isArray(pts) || pts.length < 2) continue;
-    const last = pts[pts.length - 1];
-    const startDay = last[0] - days;
+    const last = pts[pts.length - 1], startDay = last[0] - days;
     let from = null;
     for (const p of pts) { if (p[0] <= startDay) from = p; }
     if (!from) from = pts[0];
-    if (!(from[1] > 0) || !(last[1] > 0) || from === last) continue;
-    const pct = (last[1] / from[1] - 1) * 100;
-    if (Math.abs(pct) < minPct) continue;
+    if (!(from[1] > 0) || !(last[1] > 0)) continue;
     const prod = products.find(x => x.a === a);
-    out.push({ a, name: prod ? prod.n : a, from: from[1], to: last[1], pct });
+    if (!(next[a] > 0)) next[a] = from[1];
+    all.push({ a, name: prod ? prod.n : a, ms: prod && prod.ms, from: from[1], to: last[1], pct: (last[1] / from[1] - 1) * 100, since: next[a], sincePct: (last[1] / next[a] - 1) * 100 });
   }
-  return {
-    drops: out.filter(x => x.pct < 0).sort((x, y) => x.pct - y.pct).slice(0, 3),
-    rises: out.filter(x => x.pct > 0).sort((x, y) => y.pct - x.pct).slice(0, 3),
-  };
+  const crossed = all.filter(x => x.ms > 0 && (x.from > x.ms) !== (x.to > x.ms)).slice(0, 5);
+  const left = all.filter(x => !crossed.includes(x));
+  const drops = left.filter(x => x.pct <= -minPct).sort((x, y) => x.pct - y.pct).slice(0, 3);
+  const rises = left.filter(x => x.pct >= minPct).sort((x, y) => y.pct - x.pct).slice(0, 3);
+  const drift = left.filter(x => !drops.includes(x) && !rises.includes(x) && Math.abs(x.sincePct) >= driftPct)
+    .sort((x, y) => Math.abs(y.sincePct) - Math.abs(x.sincePct)).slice(0, 3);
+  for (const x of [...crossed, ...drops, ...rises, ...drift]) next[x.a] = x.to;
+  return { drops, rises, crossed, drift, base: next };
 }
-
 export function moversText(m, days = 7) {
-  const line = x => `${x.pct > 0 ? "▲" : "▼"} ${x.name}: ${money(x.from)} → ${money(x.to)} (${x.pct > 0 ? "+" : ""}${x.pct.toFixed(1)}%)`;
-  if (!m.drops.length && !m.rises.length) return null;
-  return `**TCG price movers, last ${days} days**\n` + [...m.drops, ...m.rises].map(line).join("\n");
+  const arrow = p => p < 0 ? "🔻" : "🔺", pc = p => `${p > 0 ? "+" : ""}${p.toFixed(0)}%`;
+  const out = [];
+  if ((m.crossed || []).length) out.push("**Crossed MSRP**", ...m.crossed.map(x => `${arrow(x.pct)} ${x.name}: ${money(x.from)} → ${money(x.to)}, now ${x.to > x.ms ? "above" : "at or under"} MSRP ${money(x.ms)}`));
+  if (m.drops.length || m.rises.length) out.push(`**TCG price movers, last ${days} days**`, ...[...m.drops, ...m.rises].map(x => `${arrow(x.pct)} ${x.name}: ${money(x.from)} → ${money(x.to)} (${pc(x.pct)})`));
+  if ((m.drift || []).length) out.push("**Slow movers, since last listed**", ...m.drift.map(x => `${arrow(x.sincePct)} ${x.name}: ${money(x.since)} → ${money(x.to)} (${pc(x.sincePct)})`));
+  return out.length ? out.join("\n") : null;
 }
 
 /** The price-movers post is WEEKLY (owner, 2026-12-08: "discord alerts on the price movers channel are too often" - it was the
@@ -646,4 +691,15 @@ export const OVERPRICED = 1.5;
 export function overpriced(price, msrp) {
   const p = Number(price), m = Number(msrp);
   return Number.isFinite(p) && Number.isFinite(m) && m > 0 && p > m * OVERPRICED + 0.005;
+}
+
+// ---- store pages corrected in the central list itself (its "sx" entry carries "fx" = when): [product, store key, page, when]
+export const STORE_KEYS = { "Target": "target", "Walmart": "walmart", "Best Buy": "bestbuy", "GameStop": "gamestop" };
+export function catalogFixes(prods) {
+  const out = [];
+  for (const p of prods || []) for (const x of (p && p.sx) || []) {
+    const k = STORE_KEYS[x.s];
+    if (k && Number(x.fx) > 0 && typeof x.u === "string" && x.u.startsWith("https://")) out.push([p.a, k, x.u, Number(x.fx)]);
+  }
+  return out;
 }

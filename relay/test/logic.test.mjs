@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 // node --test relay/test/logic.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -52,7 +53,8 @@ test("restock message: name, store, price vs MSRP and TCG, devices, link, pictur
   const e = m.embeds[0];
   assert.equal(e.title, "IN STOCK: Nauctis Collector Booster Box");
   assert.equal(e.url, "https://www.amazon.com/dp/B0HNTNV94J");
-  assert.equal(e.fields[1].value, "$323.88  (MSRP $323.88 · TCG $410.50)");
+  assert.equal(e.fields[1].value, "$323.88  (MSRP $323.88 · [TCG $410.50](https://www.tcgplayer.com/product/1))");
+  assert.equal(e.footer, undefined); assert.equal(e.timestamp, undefined);      // (2026-12-22: nothing redundant under the post)
   assert.equal(e.fields[2].value, "3 Restalker devices");
   assert.equal(e.image.url, "https://tcgplayer-cdn.tcgplayer.com/x.jpg");     // (a medium picture; the name is the link)
   assert.ok(!JSON.stringify(m).includes("amazon.com/dp/B0HNTNV94J ") && !m.content.includes("http"));
@@ -69,7 +71,10 @@ test("restock message: name, store, price vs MSRP and TCG, devices, link, pictur
   const tagged = L.restockMessage(ev, prods[0], 410.5, [], { Amazon: { on: true, params: "tag=rstk-20" } });
   assert.equal(tagged.embeds[0].url, plain.embeds[0].url + "?tag=rstk-20");
   assert.match(tagged.embeds[0].footer.text, /paid link: Restalker may earn a commission/);
-  assert.doesNotMatch(plain.embeds[0].footer.text, /paid link/);
+  assert.equal(plain.embeds[0].footer, undefined);
+  const tc = L.restockMessage(ev, prods[0], 410.5, [], { TCGplayer: { on: true, wrap: "https://tcgplayer.pxf.io/c/1/2/3?u=" } });      // the TCG price's link carries the tag, the store's does not
+  assert.match(tc.embeds[0].fields[1].value, /\(https:\/\/tcgplayer\.pxf\.io\/c\/1\/2\/3\?u=https%3A%2F%2Fwww\.tcgplayer\.com%2Fproduct%2F1\)/);
+  assert.match(tc.embeds[0].footer.text, /^#ad/); assert.equal(tc.embeds[0].url, plain.embeds[0].url);
   assert.deepEqual(L.paidLink("https://www.walmart.com/ip/x/1?a=1#r", "Walmart", { Walmart: { on: true, params: "a=2&affp1=z" } }), { url: "https://www.walmart.com/ip/x/1?a=1&affp1=z#r", paid: true });
   assert.deepEqual(L.paidLink("https://www.target.com/p/x/-/A-1", "Target", { Target: { on: true, wrap: "https://goto.target.com/c/1/2/3?u=" } }),
     { url: "https://goto.target.com/c/1/2/3?u=" + encodeURIComponent("https://www.target.com/p/x/-/A-1"), paid: true });
@@ -128,19 +133,44 @@ test("the permanent download addresses forward to the current files, and to noth
   assert.ok(L.linkDone(true, "sam").includes("Approved by sam") && L.linkDone(false, "sam").includes("Rejected"));
 });
 
-test("daily summary and price movers", () => {
-  const evs = [{ s: "Amazon", n: 2, first_at: now - 3600_000 }, { s: "Amazon", n: 1, first_at: now - 7200_000 },
-    { s: "Walmart", n: 3, first_at: now - 10 * 3600_000 }, { s: "Target", n: 5, first_at: now - 30 * 3600_000 }];
-  const t = L.dailySummary(evs, 4, now);
-  assert.match(t, /Restocks spotted: \*\*3\*\* \(confirmed by 2\+ devices: \*\*2\*\*\)/);
-  assert.match(t, /By store: Amazon 2 · Walmart 1/);
-  assert.match(t, /sharing: \*\*4\*\*/);
-  const hist = { B0HNTNV94J: [[100, 400, 1], [104, 390, 0], [110, 360, 2]], B0GXC89N66: [[100, 500, 0], [110, 505, 0]] };
-  const m = L.movers(hist, prods, 7, 3);
-  assert.equal(m.drops.length, 1); assert.equal(m.rises.length, 0);
-  assert.equal(m.drops[0].name, "Nauctis Collector Booster Box"); assert.equal(m.drops[0].from, 400);
-  assert.match(L.moversText(m), /▼ Nauctis Collector Booster Box: \$400.00 → \$360.00 \(-10.0%\)/);
+test("daily summary: MSRP or less only, devices, allowance", () => {
+  const ms = new Map([["X", 100], ["Y", 50]]);
+  const evs = [{ a: "X", s: "Amazon", p: 100, n: 2, first_at: now - 3600_000 }, { a: "X", s: "Amazon", p: 149, n: 4, first_at: now - 7200_000 },
+    { a: "Y", s: "Walmart", p: 49.5, n: 1, first_at: now - 10 * 3600_000 }, { a: "Z", s: "Target", p: 5, n: 5, first_at: now - 3600_000 }, { a: "Y", s: "Target", p: 50, n: 5, first_at: now - 30 * 3600_000 }];
+  const t = L.dailySummary(evs, 4, now, ms, L.allowanceLine({ pct: 3.2 }));
+  assert.match(t, /MSRP or less: \*\*2\*\* \(confirmed by 2\+ devices: \*\*1\*\*\)/);
+  assert.match(t, /By store: Amazon 1 · Walmart 1/);
+  assert.match(t, /checking: \*\*4\*\*/); assert.match(t, /allowance used: \*\*3\.2%\*\*/);
+});
+test("announced at MSRP or less only - never without a known price", () => {
+  assert.ok(L.atMsrp(455.88, 455.88)); assert.ok(L.atMsrp(388.93, 455.88)); assert.ok(!L.atMsrp(455.90, 455.88));
+  assert.ok(!L.atMsrp(679.43, 455.88));                                       // (the post of 2026-12-21 the owner circled)
+  for (const [p, m] of [[null, 455.88], [10, null], [10, undefined], [undefined, 5], ["x", 5], [5, 0]]) assert.ok(!L.atMsrp(p, m));
+  assert.equal(L.clean({ v: 1, c: "a".repeat(12), k: "s", a: "B0HNTNV94J", s: "TCGplayer", st: "in", t: now / 1000, p: 5 }, null, now), null);   // a marketplace, not a store
+});
+test("price movers: week, MSRP crossed, slow drift - each move once", () => {
+  const P = [{ a: "A", n: "Fast", ms: 300 }, { a: "B", n: "Cross", ms: 455 }, { a: "C", n: "Slow", ms: 50 }, { a: "D", n: "Calm", ms: 10 }];
+  const H = { A: [[100, 400, 1], [104, 390, 0], [110, 360, 2]], B: [[100, 460, 0], [110, 450, 0]], C: [[100, 101, 0], [110, 100, 0]], D: [[100, 50, 0], [110, 50.4, 0]] };
+  const m = L.movers(H, P, 7, 3);
+  assert.deepEqual(m.drops.map(x => x.name), ["Fast"]); assert.deepEqual(m.crossed.map(x => x.name), ["Cross"]); assert.equal(m.rises.length, 0); assert.equal(m.drift.length, 0);
+  assert.match(L.moversText(m), /Crossed MSRP\*\*\n🔻 Cross: \$460\.00 → \$450\.00, now at or under MSRP \$455\.00/);
+  assert.match(L.moversText(m), /🔻 Fast: \$400\.00 → \$360\.00 \(-10%\)/);
+  // the owner's own example: 1 % a week for 10 weeks - never 3 % in a week, listed once when it adds up to 10 %, then measured from there
+  let base = {}, listed = [], pts = [[0, 100, 0]];
+  for (let w = 1; w <= 20; w++) { pts.push([w * 7, 100 * Math.pow(0.99, w), 0]); const r = L.movers({ C: pts }, P, 7, 3, base); base = r.base; assert.equal(r.drops.length, 0); if (r.drift.length) listed.push(w); }
+  assert.deepEqual(listed.length, 1); assert.ok(listed[0] >= 10 && listed[0] <= 11, String(listed));
   assert.equal(L.moversText({ drops: [], rises: [] }), null);
+});
+test("devices that really check: an hour in the day, test phones and review machines left out", () => {
+  const y = {}, d = {};
+  L.onAdd(y, "own1", 5 * 3600_000); for (let i = 0; i < 70; i++) L.onAdd(d, "robot" + i, 9 * 60_000);
+  L.onAdd(d, "own2", 40 * 60_000); L.onAdd(y, "own2", 25 * 60_000); L.onAdd(d, "", 1e9); L.onAdd(d, "bad", NaN);
+  assert.equal(L.onCount(y, d), 2);
+});
+test("the free allowance: the fuller of requests and saved rows, warned once per step", () => {
+  assert.deepEqual(L.allowance({ connect: 100, sync: 50, line_in: 2000, rows: 1200 }), { req: 250, rows: 1200, pct: 1.2 });
+  assert.equal(L.allowance({ connect: 60_000, rows: 10 }).pct, 60);
+  assert.deepEqual([[49.9, 0], [50, 0], [79, 50], [81, 50], [99, 80], [81, 0]].map(([p, t]) => L.allowanceStep(p, t)), [0, 50, 0, 80, 0, 80]);
 });
 
 test("release notes section, set groups, role changes, price info", () => {
@@ -421,3 +451,13 @@ test("a linked device's connection opened / closed is said to its own devices: w
   assert.equal(L2.ascii("a\nb\u00e9"), "a b?");
   console.log("ok - report hand-on: the channel's form, the summary");
 }
+
+test("store pages corrected in the central list reach every app: only marked ones, by the store's key", () => {
+  const c = JSON.parse(readFileSync(new URL("../../mobile/catalog.json", import.meta.url)));
+  const f = L.catalogFixes(c.products);
+  assert.equal(f.length, 9); assert.ok(f.every(r => r[1] === "bestbuy" && /^https:\/\/www\.bestbuy\.com\/product\/[^/]+\/JJ8[A-Z0-9]{7}\/sku\/\d{7,8}$/.test(r[2])));
+  assert.equal(new Set(f.map(r => r[2].split("/sku/")[1])).size, 9);
+  // no Best Buy page of the central list is left without its number: a phone never has to learn one from Best Buy's page
+  for (const p of c.products) for (const x of p.sx || []) if (x.s === "Best Buy") assert.match(x.u, /skuId=\d+|\/sku\/\d+/, p.n);
+  assert.deepEqual(L.catalogFixes([{ a: "A", sx: [{ s: "Best Buy", u: "https://x" }, { s: "TCGplayer", u: "https://x", fx: 5 }, { s: "Target", u: "http://x", fx: 5 }] }]), []);
+});
