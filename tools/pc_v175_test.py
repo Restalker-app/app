@@ -181,6 +181,9 @@ kk.quit_at = time.time() + 100; ks("/state?w=wrong"); ok("K2 not without the wor
 kk.state, kk.quit_at = "up", time.time() + 20; ks("/state?w=w0rd"); ok("K3 a helper whose work is done still leaves", kk.quit_at - time.time() < 21)
 seen_ = []; kk.job = lambda again, own=False: seen_.append((again, own)) or True
 ks("/again?w=w0rd&own=1", True); ks("/again?w=w0rd", True); ks("/close?w=w0rd&own=1", True); ok("K4 it knows whether the page stands in its own window", seen_ == [(True, True), (True, False), (False, True)], seen_)
+k2 = keeper.Keeper(kd, 999999, 18001, "w"); did = []; k2.close_program = lambda: (did.append("close"), time.sleep(1.0)); k2.open_program = lambda old_boot=None: did.append("open") or setattr(k2, "state", "up")
+sf_ = keeper.start_file; keeper.start_file = lambda *a, **k: "same"; ra = k2.job(False); time.sleep(.3); rb = k2.job(True, True); rc = k2.job(False); time.sleep(4); keeper.start_file = sf_
+ok("K6 Start again pressed while Close is still at work is done right after it - once", ra and rb and rc is False and did == ["close", "close", "open"] and k2.state == "up" and not k2.busy, (ra, rb, rc, did, k2.state))
 import updater
 ok("K5 the restart note it writes is the one the program looks for", os.path.join(updater.WORK, updater.FLAG) == keeper.FLAG)
 print(f"all: {N[0]} passed, {N[1]} failed"); sys.stdout.flush(); os._exit(1 if N[1] else 0)
