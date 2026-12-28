@@ -41,26 +41,20 @@ def setup(tag):
     shot(tag)
 # C the page's own window
 exe = next(x for x in (r"C:\Program Files\Google\Chrome\Application\chrome.exe", r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe") if os.path.exists(x))
-from playwright.sync_api import sync_playwright
-for kind, arg in (("tab", B), ("own window", "--app=" + B)):
-    prof = os.path.join(W, "prof_" + kind[:3]); pr = subprocess.Popen([exe, "--remote-debugging-port=9555", "--user-data-dir=" + prof, "--no-first-run", "--no-default-browser-check", arg]); time.sleep(6)
-    with sync_playwright() as pw:
-        b = pw.chromium.connect_over_cdp("http://127.0.0.1:9555"); pg = [x for x in b.contexts[0].pages if "8001" in x.url][0]
-        pg.goto(B + "/browsers"); pg.goto(B + "/"); n = pg.evaluate("history.length")
-        try: pg.evaluate("setTimeout(()=>window.close(),50)")
-        except Exception: pass
-        time.sleep(2); P("C", kind, "| pages visited", n, "| window.close() closed it:", pg.is_closed(), "| titles", [x[1] for x in wins()])
-        try: b.close()
-        except Exception: pass
-    # the helper's way: the window is asked to close, as its X does
-    hit = 0
-    def cb(h, _):
-        global hit
-        bu = ctypes.create_unicode_buffer(200); u.GetWindowTextW(h, bu, 200); pid = wintypes.DWORD(0); u.GetWindowThreadProcessId(h, ctypes.byref(pid))
-        if u.IsWindowVisible(h) and pid.value == pr.pid and "restalker" in bu.value.lower(): u.PostMessageW(h, 0x0010, 0, 0); hit += 1
-        return True
-    u.EnumWindows(ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)(cb), 0); time.sleep(3)
-    P("C", kind, "| closed from outside:", hit, "| process ended:", pr.poll() is not None); subprocess.run(["taskkill", "/F", "/T", "/PID", str(pr.pid)], capture_output=True)
+prof = os.path.join(W, "prof_own"); pr = subprocess.Popen([exe, "--user-data-dir=" + prof, "--no-first-run", "--no-default-browser-check", "https://example.com"]); time.sleep(6)
+for r in (1, 2, 3):
+    subprocess.Popen([exe, "--user-data-dir=" + prof, "--app=" + B]); time.sleep(6)
+    def own(close=False):
+        out = []
+        def cb(h, _):
+            b_ = ctypes.create_unicode_buffer(200); u.GetWindowTextW(h, b_, 200)
+            if u.IsWindowVisible(h) and "restalker" in b_.value.lower() and not b_.value.endswith("Chrome"):
+                out.append(b_.value)
+                if close: u.PostMessageW(h, 0x0010, 0, 0)
+            return True
+        u.EnumWindows(ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)(cb), 0); return out
+    a = own(); own(True); time.sleep(2)
+    P("C round", r, "own window open:", a, "| after closing it from outside:", own(), "| your other Chrome window still open:", any("Example" in x[1] for x in wins()))
 # D the renamed browser
 P("D install", subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-U", "camoufox"], capture_output=True, text=True).returncode, subprocess.run([sys.executable, "-m", "camoufox", "fetch"], capture_output=True, text=True, timeout=600).stdout[-160:])
 code = '''import importlib.util,sys,time,psutil
