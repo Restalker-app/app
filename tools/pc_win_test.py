@@ -234,6 +234,7 @@ except Exception as e:
     print("FIREFOX " + json.dumps({"error": str(e)[:200]}))
 """
     try:
+        subprocess.run(["py", "-m", "playwright", "install", "firefox"], capture_output=True, timeout=600)      # (the program may have been closed before its own install got that far)
         r = subprocess.run(["py", "-c", code], cwd=folder, capture_output=True, text=True, timeout=360)
         txt = (r.stdout or "") + (r.stderr or "")
     except Exception as e:
