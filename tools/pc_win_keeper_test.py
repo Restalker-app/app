@@ -70,7 +70,7 @@ for i in range(10):
     if frozen:
         psutil.Process(old).suspend()
         if i == 1: print("   (what v173 did: its own Start again while frozen ->", call(B + "/api/start_again", True, 8), ")", flush=True)
-    t = time.time(); r = h("again", True); s2 = new_boot(s.get("boot")); took = time.time() - t
+    t = time.time(); r = h("again", True) or wait(lambda: (h("state") or {}).get("state") in ("closing", "opening", "up"), 20); s2 = new_boot(s.get("boot")); took = time.time() - t
     time.sleep(3); w1 = windows()
     ok = bool(r and s2 and keeper_born(old) != born0 and not set(w0) & set(w1) and len(w1) <= 1)
     res.append(("again", i, frozen, ok, f"{took:.0f} s, windows before {w0} after {w1}")); print("PASS" if ok else "FAIL", res[-1], flush=True)

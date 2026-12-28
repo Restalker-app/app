@@ -170,6 +170,10 @@ def upd(poll, own_):
     time.sleep(2.6); return list(calls)
 calls.clear(); app._PAGE.update(last_poll=0.0, last_own=0.0, last_page=0.0); app._open_page_once("U", True, opener=lambda u: calls.append("new"), wait=1.5, own=lambda u: calls.append("own")); app.app.test_client().get("/api/status"); time.sleep(.8); mid = list(calls); app.app.test_client().get("/api/status?own=1"); time.sleep(2)
 ok("J6 the helper's own question is not taken for the page (found on Windows: a second window)", mid == [] and calls == [], (mid, calls))
+kw, keeper.own_windows = keeper.own_windows, lambda close=False: ["Restalker v175"]
+calls.clear(); app._PAGE.update(last_poll=0.0, last_own=0.0, last_page=0.0); app._open_page_once("U", False, opener=lambda u: calls.append("new"), wait=1.5, own=lambda u: calls.append("own")); app.app.test_client().get("/api/status?own=1"); time.sleep(2); j7 = list(calls)
+calls.clear(); app._PAGE.update(last_poll=0.0, last_own=0.0, last_page=0.0); app._open_page_once("U", False, opener=lambda u: calls.append("new"), wait=1.0); time.sleep(2.2); keeper.own_windows = kw
+ok("J7 started again while its window is still open: that window comes back, none is added; it does not come: a new one", j7 == [] and calls == ["new"], (j7, calls))
 ok("J5 after an update: its own window comes back - nothing opens; an old tab comes back - it gets its own window; none - a new one", (upd(1, 1), upd(1, 0), upd(0, 0)) == ([], ["own"], ["new"]))
 # ---- K after Close: the helper stays as long as a page still shows "Start again"
 import urllib.request

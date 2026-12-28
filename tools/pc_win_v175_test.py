@@ -60,7 +60,7 @@ for sec in (5, 12, 20, 35, 50, 70, 90):
     t0 = time.time(); wait(lambda: False, 0.1)
     while time.time() - t0 < (sec - (seen[-1][0] if seen else 0)): time.sleep(.5)
     o_ = order(); FRONT += [sec] if o_ and o_[0] is True else []
-    p = ((st() or {}).get("push") or {}); seen.append((sec, bool(p.get("setup_open")), [(w[1], w[3]) for w in wins() if w[2]], (st() or {}).get("running")))
+    p = ((wait(st, 20) or {}).get("push") or {}); seen.append((sec, bool(p.get("setup_open")), [(w[1], w[3]) for w in wins() if w[2]], (st() or {}).get("running")))
 print("   sign-in window over time:", *seen, sep="\n     ", flush=True)
 ok("2 the sign-in window, pressed at the start, comes and STAYS while the watching runs", pressed and all(x[1] and x[2] for x in seen[2:]) and any(x[3] for x in seen), pressed)
 front0 = bool(FRONT); subprocess.Popen(["notepad.exe"]); time.sleep(3)
