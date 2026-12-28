@@ -1,0 +1,24 @@
+name: PC causes on Windows (publishes nothing)
+on:
+  push:
+    branches: ["test-probe175*"]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - shell: cmd
+        run: |
+          py -m pip install -q --upgrade --disable-pip-version-check flask pyyaml requests beautifulsoup4 playwright psutil pillow
+          py -m playwright install chromium
+      - shell: cmd
+        run: |
+          py tools\pc_win_probe.py "%RUNNER_TEMP%\rk" "releases\restalker_v174_update.zip"
+          echo ended %ERRORLEVEL%
+          exit /b 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: shots, path: shots, if-no-files-found: ignore}
