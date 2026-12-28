@@ -861,13 +861,13 @@ class Link(private val store: Store, private val net: LinkNet,
 
     /** 2.3: a change of this device's choice made on another linked device (the newest change wins). */
     private fun takeSet(st: Map<String, Any?>, from: String) {
-        val bm = st["bm"].asStr()?.takeIf { it in Settings.BUY_MODES } ?: return
+        val bm = Settings.buyModeOf(st["bm"].asStr()?.takeIf { it in Settings.BUY_MODES } ?: return)
         val atMs = ((st["at"].asDouble() ?: return) * 1000).toLong()
         val cur = store.settings()
         if (atMs <= cur.buyModeAt) return
         val fo = if (st.containsKey("fo")) st["fo"] != false else cur.failover
         store.setSettings { it.copy(buyMode = bm, buyModeAt = atMs, failover = fo) }
-        store.log("Who buys on Amazon here: ${modeWord(bm)} (changed on $from).")
+        store.log("Buying: ${modeWord(bm)} (changed on $from).")
     }
 
     /** 1.1.13 (the owner, 2026-12-03: "The phone should not be saying the PC buys when its not running"): who buys right now, for every
@@ -972,7 +972,7 @@ class Link(private val store: Store, private val net: LinkNet,
             val newest = maxOf(post, p2?.at ?: 0.0)
             // (the version: whichever sign of life is newer says it - a tablet that updated since its last post shows its new version)
             val vn = if (p2 != null && p2.at >= post && p2.vn.isNotBlank()) p2.vn else (v["vn"].asStr() ?: "")
-            out += Device(d, false, false, (v["nm"].asStr() ?: "").ifBlank { p2?.nm ?: "" }.ifBlank { "Phone / tablet ${d.takeLast(4)}" }, (v["bm"].asStr() ?: "").ifBlank { "pc" },
+            out += Device(d, false, false, (v["nm"].asStr() ?: "").ifBlank { p2?.nm ?: "" }.ifBlank { "Phone / tablet ${d.takeLast(4)}" }, Settings.buyModeOf((v["bm"].asStr() ?: "").ifBlank { "pc" }),
                 v["fo"] != false, v["av"].asLong() ?: 0, (t - newest).toLong(), vn, syncAgoS = (t - post).toLong())
         }
         // a phone / tablet known only by its beat (linked, but its first post has not arrived here yet): shown, without a choice to change
@@ -984,8 +984,9 @@ class Link(private val store: Store, private val net: LinkNet,
     }
 
     /** 2.3: change another device's choice from here (it takes it at its next round; the newest change wins). */
-    fun setFor(target: String, bm: String, failover: Boolean): Boolean = synchronized(lock) {
-        if (bm !in Settings.BUY_MODES) return false
+    fun setFor(target: String, mode: String, failover: Boolean): Boolean = synchronized(lock) {
+        if (mode !in Settings.BUY_MODES) return false
+        val bm = Settings.buyModeOf(mode)
         val s = load()
         if (LinkCrypto.parse(s.code) == null) return false
         pendingSet = linkedMapOf("d" to target, "bm" to bm, "fo" to failover, "at" to nowS())
@@ -1031,7 +1032,7 @@ class Link(private val store: Store, private val net: LinkNet,
         val also = if (others > 0) " ($others other phone${if (others == 1) "" else "s"} / tablet linked)" else ""
         // 1.1.9: with the shared lock on, "another phone buys" is not "this one stands by" - they buy together (the owner's report said
         // "this one stands by" while this phone was checking out)
-        val mine = if (otherPhoneBuys() && raceReady() && store.settings().buyMode != "pc") "This phone and your other phone / tablet buy together (the first at Place your order orders)."
+        val mine = if (otherPhoneBuys() && raceReady() && store.settings().buyMode != "pc") "This phone and your other phone / tablet both buy; only one order is placed."
             else if (otherPhoneBuys()) "Another phone / tablet buys; this one stands by." else "This phone buys."
         val behind = pcSyncBehindS()
         return true to when {
@@ -1041,15 +1042,14 @@ class Link(private val store: Store, private val net: LinkNet,
             // 1.1.10: the relay said the PC's program stopped and it did not come back - this phone has taken over
             pcOffNow() -> "Linked - the PC's Restalker is not running (its program stopped ${Ago.words(((nowS() - pcOffSinceS()) * 1000).toLong())}). $mine$also"
             nowS() - at >= DESK_SILENT -> "Linked - desktop silent since $heard. $mine$also"
-            store.settings().buyMode == "phone" -> "Linked - the PC watches and signals this device within seconds (heard $heard). $mine$also"
-            peer["hand"].asBool() && !peer["amz"].asBool() -> "Linked - the PC hands Amazon to another phone / tablet (heard $heard). " +
+            peer["hand"].asBool() && !peer["amz"].asBool() -> "Linked - the PC leaves Amazon to your phones (heard $heard). " +
                 (if (store.settings().buyMode == "both") mine else "This one only watches.") + also
             !peer["amz"].asBool() -> "Linked - desktop auto-buy is off. $mine$also"
-            store.settings().buyMode == "both" -> "Linked - the PC and this device both buy (heard $heard); this one orders only if the PC's try failed.$also"
+            store.settings().buyMode == "both" -> "Linked - the PC and this device both buy (heard $heard); only one order is placed.$also"
             else -> "Linked - desktop buys (heard $heard). This device only watches" + (if (store.settings().failover) " (it takes over if the PC stops)." else ".") + also
         }
     }
 }
 
 /** 2.2: Who buys on Amazon, in words. */
-fun modeWord(m: String): String = when (m) { "phone" -> "the phone"; "both" -> "both"; else -> "the PC" }
+fun modeWord(m: String): String = if (m == "pc") "this device only watches" else "this device buys"

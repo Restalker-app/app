@@ -18,6 +18,7 @@
         <!-- 1.1.19: the tracker apps Restalker names itself (Settings shows the ones that are installed) -->
         <package android:name="com.trackalacker.app" />
         <package android:name="com.pricklyfish.hotstock" />
+        <package android:name="com.discord" />
     </queries>
 
     <application

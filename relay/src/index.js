@@ -896,8 +896,7 @@ export class Hub {
     const part = async (name, fn) => { try { return await fn(); } catch (e) { this.note(`! daily ${name}: ` + String(e).slice(0, 100)); return null; } };
     const evs = this.sql.exec("SELECT a, s, p, n, first_at FROM events WHERE first_at > ?", now - 24 * 3600_000).toArray();
     const devs = this.checking(now);
-    const yest = this.countsOut()[new Date(now - 86400_000).toISOString().slice(0, 10)];
-    await part("summary", () => this.say(ch.daily_summary, L.dailySummary(evs, devs, now, new Map(prods.filter(p => p.ms).map(p => [p.a, p.ms])), yest ? L.allowanceLine(L.allowance(yest)) : "")));
+    await part("summary", () => this.say(ch.daily_summary, L.dailySummary(evs, devs, now, new Map(prods.filter(p => p.ms).map(p => [p.a, p.ms])))));      // (2026-12-28: the relay's own use is not for members - the staff channel is told at 50 % and 80 %)
     // (weekly - Mondays - not the same seven days again every morning: logic.js moversDue)
     let mv = null;
     await part("movers", async () => {

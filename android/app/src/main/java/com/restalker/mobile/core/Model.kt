@@ -215,7 +215,7 @@ data class Settings(
     // succession ... This includes the PC and mobile versions that are linked"): the default is "both" - this device checks out at the
     // same moment as the PC and the other devices; one order only (the shared lock right before Place your order). Until 1.1.6 the
     // default was "pc" (this device only watched). A device on which "pc" or "phone" was CHOSEN keeps its choice.
-    val buyMode: String = "both",         // linked - who buys on Amazon here: "both" (all together) | "pc" (this device only watches) | "phone" (instead of the PC)
+    val buyMode: String = "both",         // linked - who buys on Amazon here: "both" (all together) | "pc" (this device only watches)
     val buyModeAt: Long = 0,              //   (2.3: each device its own choice - changed here or from another linked device; the newest change wins)
     val failover: Boolean = true,         // 2.3: "pc": this device takes over when the PC stops
     val deviceName: String = "",          // 2.3: the name the other linked devices show (empty = the phone's model)
@@ -282,6 +282,10 @@ data class Settings(
     companion object {
         const val MIN_INTERVAL = 60
         val BUY_MODES = listOf("pc", "phone", "both")
+        /** 1.1.21 (the owner, 2026-12-22: his tablet stood on "Instead of PC" and so the PC bought nothing for days, although the phone
+         *  said "both"): a device decides for itself only. "phone" ("Instead of PC") is gone - an old choice of it, on this device or told
+         *  by a linked one, means "both": this device buys, and so does the PC. */
+        fun buyModeOf(bm: String): String = if (bm == "phone") "both" else bm
         fun fromMap(m: Map<String, Any?>?): Settings {
             if (m == null) return Settings()
             return Settings(m["watching"].asBool(), if (m.containsKey("buying")) m["buying"].asBool() else true, m["practice"] == true,
@@ -289,7 +293,7 @@ data class Settings(
                 (m["cooldownStreak"].asLong() ?: 0).toInt(), m["needYouAt"].asLong() ?: 0, m["ordersReadAt"].asLong() ?: 0,
                 (m["ordersKnown"].asMap() ?: emptyMap()).mapValues { (_, v) -> v.asList().mapNotNull { it.asStr() } }, (m["noticeV"].asLong() ?: 0) >= 1 && m["runIcon"] == true, m["autoUpdate"] != false,
                 // (1.1.7: "pc" that was never chosen - no time of a choice - was only the old default: it becomes "both")
-                (m["buyMode"].asStr() ?: "both").takeIf { it in BUY_MODES }?.let { bm -> if (bm == "pc" && (m["buyModeAt"].asLong() ?: 0) == 0L) "both" else bm } ?: "both",
+                (m["buyMode"].asStr() ?: "both").takeIf { it in BUY_MODES }?.let { bm -> buyModeOf(if (bm == "pc" && (m["buyModeAt"].asLong() ?: 0) == 0L) "both" else bm) } ?: "both",
                 m["buyModeAt"].asLong() ?: 0, m["failover"] != false,
                 (m["deviceName"].asStr() ?: "").take(40), m["crowd"] != false, (m["masterCode"].asStr() ?: "").take(40),
                 (m["alertTopic"].asStr() ?: "").takeIf { NtfyAlerts.ok(it) } ?: "", m["alertsOn"] == true,

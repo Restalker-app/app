@@ -413,7 +413,7 @@ class MainActivity : ComponentActivity() {
     }
 
     /** 2.3: the words for a device's buying choice (chips and lines). */
-    private fun modeChip(m: String) = when (m) { "phone" -> "Instead of PC"; "both" -> "Both buy"; else -> "PC only" }
+    private fun modeChip(m: String) = if (m == "pc") "Only watches" else "Buys"
     /** 1.1.17: this link's code as a QR picture - drawn on this device only, for another phone or tablet (or a PC) to scan. */
     @Composable
     private fun LinkQr(code: String) {
@@ -488,7 +488,7 @@ class MainActivity : ComponentActivity() {
                     //  information" - the lines of explanation are gone; the choice itself stays)
                     if (!d.pc && d.mode.isNotEmpty()) {
                         FlowRow(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf("pc", "both", "phone").forEach { m ->
+                            listOf("both", "pc").forEach { m ->
                                 FilterChip(d.mode == m, { if (d.mode != m) setMode(d, m, d.failover) }, { Text(modeChip(m)) },
                                     Modifier.heightIn(min = 44.dp).testTag(if (d.me) "bm-$m" else "bm-${d.id}-$m"))
                             }

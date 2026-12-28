@@ -36,12 +36,18 @@ say("3 it answers only with the word", call(K + "/state")["http"] == 403 and cal
 say("4 another web page cannot use it, even with the word", call(K + "/close?w=" + k["word"], True, Origin="https://evil.example") == {"http": 403})
 say("5 nor through another name of this PC (a name that points here)", call(K + "/close?w=" + k["word"], True, Host="evil.example:8002") == {"http": 403})
 from playwright.sync_api import sync_playwright
+def go(pg, u):                       # (the page may be loading itself afresh in that very moment - the new copy just answered)
+    for i in range(5):
+        try: return pg.goto(u, wait_until="domcontentloaded")
+        except Exception:
+            if i == 4: raise
+            time.sleep(1.5)
 with sync_playwright() as pw:
     b = pw.chromium.launch(); pg = b.new_page(); errs = []
     pg.on("pageerror", lambda e: errs.append(str(e)))
     n = 6
     for label, host, freeze, stop in (("the program answers", "localhost", False, True), ("the program is stuck after Stop", "127.0.0.1", True, True), ("the program is stuck while watching", "localhost", True, False)):
-        pg.goto(f"http://{host}:8001/", wait_until="domcontentloaded"); pg.wait_for_function("KEEPER && KEEPER.port", timeout=20000)
+        go(pg, f"http://{host}:8001/"); pg.wait_for_function("KEEPER && KEEPER.port", timeout=20000)
         boot = (wait(lambda: call(B + "/api/status"), 20) or {}).get("boot"); old = main_pid()
         if stop:
             pg.evaluate("stopWatch()"); pg.wait_for_selector("#startAgainBtn", timeout=60000)
@@ -58,7 +64,7 @@ with sync_playwright() as pw:
         wait(lambda: len(pids("keeper.py")) == 1, 40)
         say(f"{n} ... with one helper, not two", len(pids("keeper.py")) == 1, pids("keeper.py")); n += 1
     for label, freeze in (("the program answers", False), ("the program is stuck", True)):
-        pg.goto("http://localhost:8001/", wait_until="domcontentloaded"); pg.wait_for_function("KEEPER && KEEPER.port", timeout=20000)
+        go(pg, "http://localhost:8001/"); pg.wait_for_function("KEEPER && KEEPER.port", timeout=20000)
         old = main_pid()
         if freeze: os.kill(old, signal.SIGSTOP)
         t = time.time(); pg.evaluate("quitApp()")

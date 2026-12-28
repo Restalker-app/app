@@ -75,9 +75,15 @@ Click a product's name to see its restocks, newest first: date and time, store a
 
 A price cap below the product's MSRP + 5 % gets a small amber note under it: a store pricing it a little above MSRP is then not bought. The note only points it out; your cap is never changed.
 
-**Trackers** lists the restock trackers (TYPA, TrackaLacker, HotStock, NowInStock, Discord), grouped by how they reach the program, each with an on/off switch. Trackers only make the program look sooner; it always buys from its own reading of the store. A switch changed while watching takes effect at the next Start watching.
+**Trackers** lists the restock trackers, each with an on/off switch. They only make the program look sooner; the store's own page decides. The public ones need nothing from you. Signing in to your own tracker account is optional: press **Sign in to trackers**, sign in, then **Done**.
 
-**New in PC v174 and app 1.1.21:**
+**Discord alerts from other trackers** come in through your phone: in Discord, set the tracker's alert channel to notify you of all messages; in the Restalker app, **Settings** > **Trackers on this phone**, switch **Discord** on. An alert that names one of your products is passed to all your devices.
+
+**Activity** has one line per restock (who saw it, when the checkout started, how it ended) and one per purchase.
+
+**Restalker opens in its own window** (PC), and **Close** closes it. If you use it in an ordinary browser tab, that tab stays open: browsers do not let a page close a tab.
+
+**New in app 1.1.21 and PC v174 / v175:**
 
 - **Favorites**: tap the heart on a product. The *Favorites* view shows only those.
 - **Move to set**: on a product's page (app) or line (PC), and when you add a product. It changes where the product is shown, nothing else. Hearts and sets are the same on every linked device.
@@ -107,7 +113,7 @@ Keep your phone's ntfy name private: whoever can read your messages could also p
 
 ## Purchases and Problems
 
-**Purchases** (top bar) lists every purchase, newest first: when, store, product, price, order number, which browser bought it, and a link to that store's order list. It is kept for good in **purchases.csv** in the Restalker folder.
+**Purchases** (top bar) lists every purchase, newest first: when, store, product, price and its order number, which opens the order at the store. It is kept for good in **purchases.csv** in the Restalker folder.
 
 **Problems** (top bar) shows only what needs you right now, each with its button: shipping waiting for your OK, a card code, a store's person check or password, an order whose result is unknown, a store you are not signed in to. A solved problem disappears by itself, so the button goes back to *Problems: none*. Below it are the earlier problems and, folded away, the routine activity (checkouts, sold out, tried again).
 
@@ -121,7 +127,7 @@ Press **Copy** in the top bar and choose one of two copies. Both download as one
 | Product list (links, price caps) | your choice | yes |
 | Tracker list | yes | yes |
 | Table switches, settings, what is set to Buy | no | yes |
-| Phone and Discord set-up | no (Discord channel: your choice) | yes |
+| Phone link | no | yes |
 | Purchases and history | no | yes |
 | Store sign-ins and card code | no | no: they are locked to this PC; type them in once on the other PC |
 | Browsers' sign-ins | no | no: sign in to each store once on the other PC |
@@ -150,9 +156,10 @@ Started with the phone first? In the app, **Settings** > **Linked devices** > **
 
 | Choice | What that device does |
 | --- | --- |
-| PC only | Watches and tells you; it buys only if the PC stops (unless you switch that off) |
-| Both buy | Buys too, alongside the PC. The first to reach Place your order orders; the other stops |
-| Instead of PC | Buys on Amazon in place of the PC, which keeps watching every store and tells it within seconds |
+| Buys (the default) | Buys too. The devices agree before ordering, so only one order is placed |
+| Only watches | Watches and tells you. It buys only if the PC stops (unless you switch that off) |
+
+Each device decides only for itself. A phone or tablet never switches off the PC's buying.
 
 "Heard" is the device's newest sign of life: each device says "I am here" every few minutes. The link is encrypted on your devices (the Restalker relay that carries it cannot read it); no passwords, addresses or orders are shared.
 

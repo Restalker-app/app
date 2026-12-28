@@ -2369,7 +2369,7 @@ object CoreTests {
             val fresh = Settings().buyMode == "both" && Settings.fromMap(emptyMap()).buyMode == "both"
             val oldDefault = Settings.fromMap(mapOf("buyMode" to "pc")).buyMode == "both"                   // "pc" never chosen: it was only the old default
             val chosenPc = Settings.fromMap(mapOf("buyMode" to "pc", "buyModeAt" to 1_700_000_000_000L)).buyMode == "pc"
-            val chosenPhone = Settings.fromMap(mapOf("buyMode" to "phone")).buyMode == "phone"
+            val chosenPhone = Settings.fromMap(mapOf("buyMode" to "phone", "buyModeAt" to 1_700_000_000_000L)).buyMode == "both"     // (1.1.21: "Instead of PC" is gone)
             fresh && oldDefault && chosenPc && chosenPhone && Settings.fromMap(mapOf("buyMode" to "everyone")).buyMode == "both"
         }
         t("227_a_tracker_alert_is_matched_to_a_watched_product_by_its_address_or_number") {
@@ -5241,6 +5241,38 @@ object CoreTests {
             val junk = Marks.take(wa.store, mapOf("fv" to mapOf(A to listOf(0, (wa.clock.t + 86_400_000L) / 1000.0), "x" to 3), "mv" to mapOf(A to "abc")), wa.clock.t) == 0 && a().fav
             println("    329: there=$there back=$back pc=$pc junk=$junk")
             there && back && pc && junk
+        }
+        t("330_a_device_decides_for_itself_only_instead_of_pc_is_gone_and_no_restock_is_ordered_twice") {
+            val code = LinkCrypto.make(); val (_, sec) = LinkCrypto.parse(code)!!
+            val (net, posts) = hub(); val wa = World(); val wb = World()
+            val la = Link(wa.store, net, { mapOf("amz" to true, "nm" to "Phone") }) { wa.clock.t }; val lb = Link(wb.store, net, { mapOf("amz" to true, "nm" to "Tablet") }) { wb.clock.t }
+            la.connect(code); lb.connect(code); la.cycle(); lb.cycle(); la.cycle()
+            // the owner's tablet: "Instead of PC" written by an older version, read by this one
+            val read = Settings.fromMap(mapOf("buyMode" to "phone", "buyModeAt" to 5L, "modeV" to 2)).buyMode == "both"
+            // told by a linked PC or another device of an older version: taken as "both"
+            val me = la.devices("Phone").first { it.me }.id; wa.store.setSettings { it.copy(buyMode = "pc", buyModeAt = wa.clock.t - 60_000) }
+            wa.clock.t += 5_000; wb.clock.t = wa.clock.t
+            lb.setFor(me, "phone", true); la.cycle()
+            val told = wa.store.settings().buyMode == "both"
+            // an older tablet that still says "phone" is shown as buying, and does not stop this phone or the PC
+            posts.add(LinkCrypto.seal(sec, MiniJson.write(mapOf("v" to 1, "d" to "p-old", "r" to "phone", "at" to wa.clock.t / 1000.0, "amz" to true, "nm" to "Old tablet", "bm" to "phone", "items" to emptyList<Any>()))))
+            posts.add(LinkCrypto.seal(sec, MiniJson.write(mapOf("v" to 1, "d" to "d-x", "r" to "desktop", "at" to wa.clock.t / 1000.0, "amz" to true, "items" to emptyList<Any>()))))
+            wa.clock.t += 60_000; la.cycle()
+            val shown = la.devices("Phone").first { it.id == "p-old" }.mode == "both" && la.desktopBuys() && !la.pcHanded() && la.buyRole("both", true, true) == "here"
+            // with the shared lock: whoever is told "no" orders nothing
+            val x = World(desk = true); x.mode = "both"; x.race = true; x.raceAnswer = false; x.add("B0TEST0330", 120.0, true); x.check("B0TEST0330"); val lost = x.amz.places == 0
+            val y = World(desk = true); y.mode = "both"; y.race = true; y.raceAnswer = true; y.add("B0TEST0331", 120.0, true); y.check("B0TEST0331"); val won = y.amz.places == 1
+            println("    330: read=$read told=$told shown=$shown lost=$lost won=$won"); read && told && shown && lost && won
+        }
+        t("331_discord_is_offered_with_its_switch_off_and_restalkers_own_posts_do_not_go_round") {
+            val T = TrackerApps
+            val off = T.OFFERED.any { it.first == "com.discord" } && !T.known("com.discord") && T.ALL.none { it.first == "com.discord" }
+            val own = TrackerMatch.ownEcho("com.discord", "#restocks\nThe Hobbit Collector Booster Box - Amazon\n\nRestalker") && TrackerMatch.ownEcho("com.discord", "Restalker \u00b7 abc123\nin stock")
+            val others = !TrackerMatch.ownEcho("com.discord", "#mtg-alerts\nThe Hobbit Collector Booster Box in stock at Amazon\nTYPA") && !TrackerMatch.ownEcho("com.trackalacker.app", "Restalker")
+            val ps = listOf(Product(id = "h", asin = "B0GWSDDFFJ", name = "The Hobbit Collector Booster Box", tokens = Tokens.fromTitle("The Hobbit Collector Booster Box"), watch = true))
+            val hit = TrackerMatch.match("#mtg-restocks\nMagic: The Gathering | The Hobbit Collector Booster Box | $455.88 https://www.amazon.com/dp/B0GWSDDFFJ\nPokeWatcher", ps).map { it.product.id } == listOf("h") &&
+                TrackerMatch.match("The Hobbit movie night friday?", ps).isEmpty()
+            println("    331: off=$off own=$own others=$others hit=$hit"); off && own && others && hit
         }
         return results
     }

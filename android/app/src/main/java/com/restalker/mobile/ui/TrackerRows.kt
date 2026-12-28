@@ -42,7 +42,7 @@ fun TrackerRows() {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(label, fontSize = 15.sp)
-                    Text("Heard $h · matched $m", fontSize = 12.sp, color = Look.Muted, modifier = Modifier.testTag("tracker-n-$pkg"))
+                    Text(if (!on && pkg == "com.discord") "Off. Turn on for alerts from the servers you are in." else "Heard $h · matched $m", fontSize = 12.sp, color = Look.Muted, modifier = Modifier.testTag("tracker-n-$pkg"))
                 }
                 Switch(on, { v -> Trackers.choose(pkg, label, v) }, Modifier.testTag("tracker-$pkg"), colors = Look.sw())
             }

@@ -87,7 +87,7 @@ amazon_buy._events.clear()
 amazon_buy._bev_add({"t": 1796286436.0, "asin": "bb:walmart_hobbit", "product": "The Hobbit Gift Bundle", "kind": "BOUGHT", "title": "BOUGHT on Walmart - $84.94 - The Hobbit Gift Bundle", "text": "Order 200015948450933 - confirmed"})
 rows = c.get("/api/activity").get_json()["rows"]
 check("C2 it lists what was bought and what a tracker said, newest first", len(rows) == 2 and rows[0]["group"] == "purchase" and rows[1]["group"] == "restock" and rows[0]["t"] > rows[1]["t"], rows)
-check("C3 a purchase message is not listed a second time", sum(1 for x in rows if "BOUGHT" in x["title"]) == 1)
+check("C3 a purchase message is not listed a second time", sum(1 for x in rows if x["group"] == "purchase") == 1 and "Gift Bundle" in rows[0]["title"], rows)
 os.remove("notifications.csv"); os.remove(amazon_buy.BUY_EVENTS_CSV)
 check("C4 nothing recorded yet: an empty list, not an error", c.get("/api/activity").get_json()["rows"] == [])
 
@@ -220,7 +220,7 @@ st = {"dev": "pc-1", "code": PL.make_code(), "recs": {}, "phones": {"ph-old": {"
 PL.load = lambda: st
 PL.save = lambda s: None
 PL._wake = type("W", (), {"set": lambda self: None})()
-check("F0 before: the old phone decides who buys", PL.buyer_mode(s=st) == "phone")
+check("F0 before: the old phone buys too - it does not decide about this PC (v175)", PL.buyer_mode(s=st) == "both")
 check("F1 Remove takes a device off the list", PL.remove_device("ph-old") and [d["id"] for d in PL.devices(st)] == ["ph-new"] and [r["name"] for r in PL.removed(st)] == ["Old phone"])
 check("F2 its buying choice no longer counts", PL.buyer_mode(s=st) == "pc")
 st["recs"] = {}

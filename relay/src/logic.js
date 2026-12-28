@@ -125,8 +125,8 @@ export function atMsrp(price, msrp) {
   return price != null && msrp != null && Number.isFinite(p) && Number.isFinite(m) && m > 0 && p <= m + 0.005;
 }
 
-/** The last 24 hours in one message. [events]: what was spotted, [msrp]: Map product -> regular price, [use]: the allowance line. */
-export function dailySummary(events, devices, now, msrp, use) {
+/** The last 24 hours in one message. [events]: what was spotted, [msrp]: Map product -> regular price. */
+export function dailySummary(events, devices, now, msrp) {
   const day = events.filter(e => now - e.first_at <= 24 * 3600_000);
   const fair = msrp ? day.filter(e => atMsrp(e.p, msrp.get(e.a))) : day;
   const conf = fair.filter(e => e.n >= CONFIRM_DEVICES);
@@ -134,7 +134,7 @@ export function dailySummary(events, devices, now, msrp, use) {
   for (const e of fair) byStore[e.s] = (byStore[e.s] || 0) + 1;
   const stores = Object.entries(byStore).sort((x, y) => y[1] - x[1]).map(([s, n]) => `${s} ${n}`).join(" · ") || "none";
   return `**The last 24 hours**\nRestocks at MSRP or less: **${fair.length}** (confirmed by 2+ devices: **${conf.length}**)\nBy store: ${stores}\n` +
-    `Restalker devices checking: **${devices}**` + (use ? `\n${use}` : "");
+    `Restalker devices checking: **${devices}**`;
 }
 
 // ---- how long each device really checked (2026-12-22, owner: the summary showed 80 devices, there were about a dozen - test phones and
@@ -160,7 +160,6 @@ export function allowance(work) {
   const rows = w.rows || 0;
   return { req: Math.ceil(req), rows, pct: Math.round(Math.max(req, rows) / FREE_DAY * 1000) / 10 };
 }
-export const allowanceLine = u => `Relay's free daily allowance used: **${u.pct}%**`;
 /** The warning step just reached (50 or 80), or 0. [told] = the highest one already told today. */
 export const allowanceStep = (pct, told) => { const s = pct >= 80 ? 80 : pct >= 50 ? 50 : 0; return s > (Number(told) || 0) ? s : 0; };
 

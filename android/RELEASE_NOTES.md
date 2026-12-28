@@ -1,4 +1,4 @@
-# Restalker Mobile 1.1.21 (2026-12-22)
+# Restalker Mobile 1.1.21 (2026-12-28)
 - Alerts to purchases: when TrackaLacker or another tracker alerts and Amazon already offers it to your account at or under your
   cap, the app orders straight from that offer - it no longer waits for the slow product page first.
 - Checks come back to speed by themselves: after Amazon slowed the app down it returned to its normal pace one small step a day.
@@ -9,6 +9,10 @@
 - A button takes you back to the top of the list.
 - Best Buy: the central products carry Best Buy's own product number, so their pages can be read there.
 - Sharing the app opens its page in Google Play.
+- Buying: each phone or tablet is set to *Buys* or *Only watches*, for itself only. "Instead of PC" is gone: a tablet can no
+  longer switch off the PC's buying. Only one order is placed, whichever device gets there first.
+- Discord: if a tracker alerts you in a Discord server, switch Discord on in Settings, Trackers on this phone. It is off until
+  you do. Restalker's own posts are not passed round again.
 
 # Restalker Mobile 1.1.20 (2026-12-15)
 - Restalker has a new home on the web (github.com/Restalker-app). Every file the app reads from it has a second address -

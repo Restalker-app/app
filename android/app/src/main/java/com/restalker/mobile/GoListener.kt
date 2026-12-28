@@ -31,7 +31,7 @@ object GoListener {
      *  the phone messages were refused for the rest of the day): only a phone that buys INSTEAD of the PC says it is listening - the PC
      *  stands by only for that one. "Both buy" needs no heartbeat (the shared checkout lock decides; the PC sees the phone by its hourly
      *  link post - PC v144). The connection itself stays open as before (reading costs no messages). */
-    private fun hbWanted(): Boolean = try { RkApp.store().settings().buyMode == "phone" } catch (e: Exception) { true }
+    private fun hbWanted(): Boolean = try { RkApp.store().settings().buyMode == "phone" } catch (e: Exception) { false }
 
     private fun wanted(): Boolean {
         val st = RkApp.store().settings()

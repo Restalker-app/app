@@ -700,14 +700,14 @@ class PhoneTests {
             assertTrue("posted", c.responseCode in 200..299); c.disconnect()
         }
         val now0 = System.currentTimeMillis()
-        // 2.3: THIS device chose "Instead of PC" itself (each device its own choice); the PC hands Amazon over (amz = false, hand = true)
-        RkApp.store().setSettings { it.copy(buyMode = "phone", buyModeAt = now0) }
+        // an older PC (v134 to v174) that hands Amazon over (amz = false, hand = true); this device buys
+        RkApp.store().setSettings { it.copy(buyMode = "both", buyModeAt = now0) }
         post(ch, linkedMapOf("v" to 1, "d" to "d-test", "r" to "desktop", "at" to now0 / 1000.0, "amz" to false, "hand" to true,
             "bm" to "pc", "bmAt" to now0 / 1000.0 + 60, "items" to emptyList<Any>()))
         assertTrue("the PC's word arrived", waitCycle(90_000) { DeskLink.get().cycle(); DeskLink.get().pcHanded() })
-        assertEquals("a choice from the PC does not change this device", "phone", RkApp.store().settings().buyMode)
+        assertEquals("a choice from the PC does not change this device", "both", RkApp.store().settings().buyMode)
         assertTrue("the PC does not buy on Amazon", !DeskLink.get().desktopBuys())
-        assertTrue("says so", DeskLink.get().state().second.contains("signals this device"))
+        assertTrue("says so", DeskLink.get().state().second.contains("leaves Amazon to your phones"))
         val pr = Product(id = "go1", asin = "B0TEST0001", cap = 120.0, buy = true, watch = true, lastCheck = System.currentTimeMillis())
         start(false, true, pr)
         RkApp.store().update("go1") { it.copy(lastCheck = System.currentTimeMillis()) }          // (not due for its own look for a minute)
@@ -723,11 +723,6 @@ class PhoneTests {
         // the PC's checkout news is kept for Who buys = both
         post("$ch-go", linkedMapOf("v" to 1, "d" to "d-test", "r" to "desktop", "at" to System.currentTimeMillis() / 1000.0, "res" to mapOf("a" to "B0TEST0009", "k" to "failed")))
         assertTrue("PC news kept", waitFor(30_000) { GoListener.verdict("B0TEST0009")?.first == "failed" })
-        // the heartbeat with this phone's choice reached the go channel (read from outside, as the PC does)
-        val hb = java.net.URL("https://ntfy.sh/$ch-go/json?poll=1&since=all").readText().lines().mapNotNull { com.restalker.mobile.core.MiniJson.obj(it) }
-            .mapNotNull { com.restalker.mobile.core.LinkCrypto.unseal(sec, it["message"] as? String) }.map { com.restalker.mobile.core.MiniJson.obj(it)!! }
-            .filter { it["r"] == "phone" && it["hb"] != null }
-        assertTrue("heartbeat with the choice", hb.any { it["bm"] == "phone" })
         GoListener.stop()
         DeskLink.get().unlink()
     }
