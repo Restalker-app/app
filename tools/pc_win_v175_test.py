@@ -70,6 +70,16 @@ for i in range(3):
     ok(f"10.{i} opened again: its own window again", wait(own, 60), own())
     time.sleep(12)
 h = helper(); h("close", True, True); wait(lambda: (h("state") or {}).get("state") == "closed", 60); time.sleep(3)
+import lifeline
+real = lifeline._own_window_browser; lifeline._own_window_browser = lambda: exe          # (Chrome, whatever this machine's default is)
+import threading, http.server
+class Pg(http.server.BaseHTTPRequestHandler):
+    def do_GET(self): self.send_response(200); self.send_header("Content-Type", "text/html"); self.end_headers(); self.wfile.write(b"<title>Restalker v175</title>x")
+    def log_message(self, *a): pass
+sv = http.server.ThreadingHTTPServer(("127.0.0.1", 8123), Pg); threading.Thread(target=sv.serve_forever, daemon=True).start()
+lifeline.open_own_window("http://localhost:8123"); cw = wait(own, 30); names = [w for w in wins() if w[1].startswith("Restalker")]
+own(close=True); time.sleep(3); ok("10c the same with Chrome as the PC's browser: a window of its own beside your open Chrome, closed alone", cw and names and names[0][0] == "chrome.exe" and not own() and other(), (cw, names, own(), other()))
+lifeline._own_window_browser = real
 print(open(os.path.join(F, "restalker_restart.log"), encoding="utf-8", errors="replace").read()[-3500:], flush=True)
 # ---- photos by number (the real picture servers of the stores)
 code = r'''
