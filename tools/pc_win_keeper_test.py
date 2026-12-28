@@ -30,6 +30,12 @@ def main_pid():
         if c.laddr and c.laddr.port == 8001 and c.status == "LISTEN": return c.pid
 
 
+def keeper_born(pid):
+    """when that process started (a number is given out again quickly on Windows: the same number is not the same process)"""
+    try: return psutil.Process(pid).create_time()
+    except Exception: return None
+
+
 def windows():
     """the command windows of Restalker that are open now"""
     n = []
@@ -55,7 +61,7 @@ s = new_boot(None)
 print("started with an old start file:", bool(s), s and s.get("version"), "windows", windows(), flush=True)
 for i in range(10):
     frozen = i % 2 == 1; stop = i % 4 < 2
-    h = helper(); s = call(B + "/api/status") or {}; old, w0 = main_pid(), windows()
+    h = helper(); s = call(B + "/api/status") or {}; old, w0 = main_pid(), windows(); born0 = keeper_born(old)
     if not h or not old:
         res.append(("again", i, frozen, False, "no helper" if old else "no program")); print(res[-1], flush=True)
         if not old: subprocess.Popen(["cmd", "/c", "start_app.bat"], cwd=F, creationflags=0x00000010); new_boot(None)
@@ -66,7 +72,7 @@ for i in range(10):
         if i == 1: print("   (what v173 did: its own Start again while frozen ->", call(B + "/api/start_again", True, 8), ")", flush=True)
     t = time.time(); r = h("again", True); s2 = new_boot(s.get("boot")); took = time.time() - t
     time.sleep(3); w1 = windows()
-    ok = bool(r and s2 and not psutil.pid_exists(old) and not set(w0) & set(w1) and len(w1) <= 1)
+    ok = bool(r and s2 and keeper_born(old) != born0 and not set(w0) & set(w1) and len(w1) <= 1)
     res.append(("again", i, frozen, ok, f"{took:.0f} s, windows before {w0} after {w1}")); print("PASS" if ok else "FAIL", res[-1], flush=True)
 b = open(os.path.join(F, "start_app.bat"), "rb").read()
 res.append(("file", 0, False, b"start /min" in b.replace(b'"Restalker" ', b"") and os.path.exists(os.path.join(F, "start_app_old.bat")), "the old start file was replaced by the current one"))
@@ -90,13 +96,16 @@ chk = lambda: subprocess.run(["py", "-c", "import playwright.sync_api"], capture
 print("library whole after all rounds:", chk(), flush=True)
 wait(lambda: not any("-m pip install" in " ".join(p.info["cmdline"] or []) for p in psutil.process_iter(["cmdline"])), 240)
 res.append(("library", 0, False, chk(), "whole after 20 rounds")); print("PASS" if res[-1][3] else "FAIL", res[-1], flush=True)
-h = helper(); b0 = (call(B + "/api/status") or {}).get("boot")
-where = subprocess.run(["py", "-c", "import playwright,os;print(os.path.dirname(playwright.__file__))"], capture_output=True, text=True).stdout.strip()
-h("close", True); wait(lambda: (h("state") or {}).get("state") == "closed", 60); time.sleep(2)
-shutil.rmtree(os.path.join(where, "sync_api"), ignore_errors=True); broken = not chk()
-h("again", True); new_boot(b0); t = time.time(); back = wait(chk, 300)
-res.append(("library", 1, False, bool(broken and back), f"damaged on purpose, put back {time.time() - t:.0f} s after the start")); print("PASS" if res[-1][3] else "FAIL", res[-1], flush=True)
-wait(lambda: not any("-m pip install" in " ".join(p.info["cmdline"] or []) for p in psutil.process_iter(["cmdline"])), 240)
+for n_ in range(3):
+    h = helper(); b0 = (call(B + "/api/status") or {}).get("boot")
+    where = subprocess.run(["py", "-c", "import playwright,os;print(os.path.dirname(playwright.__file__))"], capture_output=True, text=True).stdout.strip()
+    h("close", True); wait(lambda: (h("state") or {}).get("state") == "closed", 60); time.sleep(2)
+    shutil.rmtree(os.path.join(where, "sync_api"), ignore_errors=True); broken = not chk()
+    h("again", True); new_boot(b0); t = time.time(); back = wait(chk, 420)
+    try: print("   its log:", *[x.strip()[:260] for x in open(os.path.join(F, "debug.log"), encoding="utf-8", errors="replace") if "[browsers]" in x or "as a browser for the store checks" in x][-12:], sep="\n     ", flush=True)
+    except Exception as e: print("   no log", e)
+    res.append(("library", 1 + n_, False, bool(broken and back), f"damaged on purpose, put back {time.time() - t:.0f} s after the start")); print("PASS" if res[-1][3] else "FAIL", res[-1], flush=True)
+    wait(lambda: not any("-m pip install" in " ".join(p.info["cmdline"] or []) for p in psutil.process_iter(["cmdline"])), 240)
 time.sleep(5)
 print("helpers running:", [p.pid for p in psutil.process_iter(["cmdline"]) if "keeper.py" in " ".join(p.info["cmdline"] or [])])
 print(open(os.path.join(F, "restalker_restart.log"), encoding="utf-8", errors="replace").read()[-9000:])

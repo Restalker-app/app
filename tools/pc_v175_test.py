@@ -192,4 +192,16 @@ ok("K5 the restart note it writes is the one the program looks for", os.path.joi
 import browser_fetch as bf
 ran = []; bf.INSTALLS["camoufox"].update(state="not installed yet", tried=False); bf.start_engine_install("camoufox", None, runner=lambda c: ran.append(c) or (0, "")); time.sleep(.6)
 ok("L1 after the add-on changed the browser library both of its browsers are put in place for it", ran and ran[-1][:3] == ["-m", "playwright", "install"] and set(ran[-1][3:]) == {"chromium", "firefox"}, ran)
+lk = []; busy = [0, 0]
+def slow(c):
+    busy[0] += 1; busy[1] = max(busy); time.sleep(.15); busy[0] -= 1; lk.append(c); return 0, ""
+for k_ in ("firefox", "stealth", "camoufox"): bf.INSTALLS[k_].update(state="not installed yet", tried=False); bf.start_engine_install(k_, None, runner=slow)
+time.sleep(1.6); ok("L2 never two installs at the same moment (Windows does not let one replace what another is using)", len(lk) == 5 and busy[1] == 1, (len(lk), busy))
+tries = []; bf.run_unbroken, rr = (lambda c, timeout=0: tries.append(c) or ((0 if len([x for x in tries if "pip" in x]) >= 2 else 1), "in use")), bf.run_unbroken
+sl, bf.time.sleep = bf.time.sleep, lambda s: None
+state = {"n": 0}
+def th(n): state["n"] += 1; return state["n"] > 1
+oi, bf.other_install = bf.other_install, lambda *a, **k: False
+m1 = bf.mend_library(None, None, there=th); bf.time.sleep = sl; bf.run_unbroken = rr; bf.other_install = oi
+ok("L3 a damaged library whose files are still in use is tried again, not left for the next start", m1 is True and len([c for c in tries if "pip" in c]) == 2 and bf.LIBRARY["state"] == "mended", (m1, tries, bf.LIBRARY))
 print(f"all: {N[0]} passed, {N[1]} failed"); sys.stdout.flush(); os._exit(1 if N[1] else 0)

@@ -33,6 +33,17 @@ def wins():
             if b.value and n in ("chrome.exe", "msedge.exe"): out.append((n, b.value[:80], "alerts-setup" in c, h == u.GetForegroundWindow()))
         return True
     u.EnumWindows(ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)(cb), 0); return out
+def order():
+    """the windows from the front to the back: True = the sign-in window, None = Notepad, False = any other"""
+    out = []
+    def cb(h, _):
+        pid = wintypes.DWORD(0); u.GetWindowThreadProcessId(h, ctypes.byref(pid)); b = ctypes.create_unicode_buffer(200); u.GetWindowTextW(h, b, 200)
+        if u.IsWindowVisible(h) and b.value:
+            try: c = " ".join(psutil.Process(pid.value).cmdline())
+            except Exception: c = ""
+            out.append(True if "alerts-setup" in c else None if "Notepad" in b.value else False)
+        return True
+    u.EnumWindows(ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)(cb), 0); return out
 def bat(): subprocess.Popen(["cmd", "/c", "start_app.bat"], cwd=F, creationflags=0x00000010)
 def helper():
     k = wait(lambda: (lambda d: d if d and d.get("port") else None)(call(B + "/api/keeper")), 60)
@@ -52,7 +63,7 @@ for sec in (5, 12, 20, 35, 50, 70, 90):
 print("   sign-in window over time:", *seen, sep="\n     ", flush=True)
 ok("2 the sign-in window, pressed at the start, comes and STAYS while the watching runs", pressed and all(x[1] and x[2] for x in seen[2:]) and any(x[3] for x in seen), pressed)
 front0 = any(w[1] for x in seen for w in x[2]); subprocess.Popen(["notepad.exe"]); time.sleep(3)
-call(B + "/push/show", True, 20); ok("3 it stands in front at the start, and again when Show window is pressed", front0 and wait(lambda: any(w[2] and w[3] for w in wins()), 15), (front0, wins()))
+call(B + "/push/show", True, 20); ok("3 it stands in front at the start, and again when Show window is pressed", front0 and wait(lambda: (lambda o: o.index(True) < o.index(None) if True in o and None in o else False)(order()), 15), (front0, order()))
 call(B + "/push/probe", True, 20); ok("4 Done closes it", wait(lambda: not [w for w in wins() if w[2]], 40)); ok("5 and the listening takes over", wait(lambda: ((st() or {}).get("push") or {}).get("connected"), 150))
 own = keeper.own_windows
 ok("6 Restalker's page stands in a window of its own", wait(own, 60), (own(), wins()))
