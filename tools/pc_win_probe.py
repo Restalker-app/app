@@ -39,10 +39,6 @@ def setup(tag):
         p = ((call(B + "/api/status") or {}).get("push") or {})
         P(tag, f"{s} s:", wins(), "| setup_open", p.get("setup_open"), "| err", str(p.get("last_error"))[:90])
     shot(tag)
-setup("B1-idle")
-P("start ->", str(call(B + "/api/start", True))[:200]); time.sleep(90)
-P("B2 before pressing (watching): setup window still there?", wins()); setup("B2-watching")
-P("log:", *[x for x in open(os.path.join(F, "debug.log"), encoding="utf-8", errors="replace").read().splitlines() if "push" in x][-25:], sep="\n   ")
 # C the page's own window
 exe = next(x for x in (r"C:\Program Files\Google\Chrome\Application\chrome.exe", r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe") if os.path.exists(x))
 from playwright.sync_api import sync_playwright
