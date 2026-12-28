@@ -170,6 +170,10 @@ def upd(poll, own_):
     time.sleep(2.6); return list(calls)
 calls.clear(); app._PAGE.update(last_poll=0.0, last_own=0.0, last_page=0.0); app._open_page_once("U", True, opener=lambda u: calls.append("new"), wait=1.5, own=lambda u: calls.append("own")); app.app.test_client().get("/api/status"); time.sleep(.8); mid = list(calls); app.app.test_client().get("/api/status?own=1"); time.sleep(2)
 ok("J6 the helper's own question is not taken for the page (found on Windows: a second window)", mid == [] and calls == [], (mid, calls))
+kw, keeper.own_windows = keeper.own_windows, lambda close=False: ["Restalker v175"]
+calls.clear(); app._PAGE.update(last_poll=0.0, last_own=0.0, last_page=0.0); app._open_page_once("U", False, opener=lambda u: calls.append("new"), wait=1.5, own=lambda u: calls.append("own")); app.app.test_client().get("/api/status?own=1"); time.sleep(2); j7 = list(calls)
+calls.clear(); app._PAGE.update(last_poll=0.0, last_own=0.0, last_page=0.0); app._open_page_once("U", False, opener=lambda u: calls.append("new"), wait=1.0); time.sleep(2.2); keeper.own_windows = kw
+ok("J7 started again while its window is still open: that window comes back, none is added; it does not come: a new one", j7 == [] and calls == ["new"], (j7, calls))
 ok("J5 after an update: its own window comes back - nothing opens; an old tab comes back - it gets its own window; none - a new one", (upd(1, 1), upd(1, 0), upd(0, 0)) == ([], ["own"], ["new"]))
 # ---- K after Close: the helper stays as long as a page still shows "Start again"
 import urllib.request
@@ -212,4 +216,8 @@ class U_:
     def SetWindowPos(s, h, z, *a): s.put.append((h, z))
 u1 = U_(4); fg._let_down(u1, SN(HWND=lambda z: z), 7, sleep=lambda s: None); u2 = U_(10 ** 9); fg._let_down(u2, SN(HWND=lambda z: z), 7, sleep=lambda s: time.sleep(.01), most=.2)
 ok("M1 a window kept above the others is an ordinary one again once you work in it, or after a minute", u1.put == [(7, -2)] and u1.n == 4 and u2.put == [(7, -2)], (u1.put, u1.n, u2.put))
+fg._why.clear(); fg.suspend(True, "tracker sign-in"); fg.suspend(False, "store sign-in"); m2a = fg._suspended; fg.suspend(False, "tracker sign-in"); m2b = fg._suspended
+srcs = "".join(open(os.path.join(PC, f_), encoding="utf-8").read() for f_ in os.listdir(PC) if f_.endswith(".py") and f_ != "focus_guard.py")
+bare = re.findall(r"focus_guard\.suspend\((?:[^(),]|\([^()]*\))*\)", srcs)
+ok("M2 the start of the buying browser does not take the sign-in window out of your sight again: every pause has its own name", m2a is True and m2b is False and not bare, (m2a, m2b, bare))
 print(f"all: {N[0]} passed, {N[1]} failed"); sys.stdout.flush(); os._exit(1 if N[1] else 0)
