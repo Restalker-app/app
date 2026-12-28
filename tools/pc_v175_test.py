@@ -204,4 +204,12 @@ def th(n): state["n"] += 1; return state["n"] > 1
 oi, bf.other_install = bf.other_install, lambda *a, **k: False
 m1 = bf.mend_library(None, None, there=th); bf.time.sleep = sl; bf.run_unbroken = rr; bf.other_install = oi
 ok("L3 a damaged library whose files are still in use is tried again, not left for the next start", m1 is True and len([c for c in tries if "pip" in c]) == 2 and bf.LIBRARY["state"] == "mended", (m1, tries, bf.LIBRARY))
+import focus_guard as fg
+from types import SimpleNamespace as SN
+class U_:
+    def __init__(s, at): s.at, s.n, s.put = at, 0, []
+    def GetForegroundWindow(s): s.n += 1; return 7 if s.n >= s.at else 1
+    def SetWindowPos(s, h, z, *a): s.put.append((h, z))
+u1 = U_(4); fg._let_down(u1, SN(HWND=lambda z: z), 7, sleep=lambda s: None); u2 = U_(10 ** 9); fg._let_down(u2, SN(HWND=lambda z: z), 7, sleep=lambda s: time.sleep(.01), most=.2)
+ok("M1 a window kept above the others is an ordinary one again once you work in it, or after a minute", u1.put == [(7, -2)] and u1.n == 4 and u2.put == [(7, -2)], (u1.put, u1.n, u2.put))
 print(f"all: {N[0]} passed, {N[1]} failed"); sys.stdout.flush(); os._exit(1 if N[1] else 0)
