@@ -79,6 +79,17 @@ with sync_playwright() as pw:
             wait(lambda: (call(B + "/api/keeper") or {}).get("port"), 30)
     say(f"{n} no error on the page", not errs, errs[:3])
     b.close()
+for q in pids("keeper.py") + pids("app.py"):
+    try: os.kill(q, 9)
+    except Exception: pass
+time.sleep(1)
+subprocess.Popen([sys.executable, "app.py"], cwd=P, env=env, stdout=open("/tmp/keeper_app2.log", "w"), stderr=subprocess.STDOUT, start_new_session=True)
+def quick():
+    r = None; t = time.time()
+    while r is None and time.time() - t < 60: r = call(B + "/api/status", t=1); time.sleep(0.05)
+    return r
+quick(); r = call(B + "/api/stop", True, 10); time.sleep(12); s = call(B + "/api/status") or {}
+say("v175 Stop pressed in the very first seconds: it stays stopped (until v174 the automatic start undid it)", r and s.get("stopped") and not s.get("running"), (r, s.get("stopped"), s.get("running")))
 sf = open(os.path.join(P, "start_app.bat"), "rb").read()
 say("the start file in the folder is the current one", b"stopped because of a problem" in sf and b"\r\n" in sf)
 print(open(os.path.join(P, "restalker_restart.log"), encoding="utf-8").read()[-3500:])
