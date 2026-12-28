@@ -150,6 +150,7 @@ ended = []; m_._end_setup = lambda quiet=False: (ended.append(1), setattr(m_, "_
 m_.recording = True; m_.requests.append(("hide", {})); m_.requests.append(("enable", {}))
 ok("I1 the start of the watching does not close the sign-in window", m_._setup_step() is True and not ended and m_.setup_wanted())
 ok("I2 'hide' is dropped, other requests wait", [a for a, _ in m_.requests] == ["enable"], list(m_.requests))
+fr_ = []; m_._setup_front = lambda again=0.0: fr_.append(again); m_.requests.append(("show", {})); ok("I2b 'Show window' puts it in front and leaves it open", m_._setup_step() is True and fr_ == [0.0] and not ended)
 m_._setup_at = time.time() - pl.SETUP_MAX - 5; ok("I3 a forgotten window ends after half an hour", m_._setup_step() is False and ended == [1])
 m_._setup_proc = Pr(); m_._setup_at = time.time(); m_.requests.append(("probe", {})); ok("I4 Done ends it at once, and the check follows", m_._setup_step() is False and len(ended) == 2 and any(a == "probe" for a, _ in m_.requests) and m_.wanted)
 ok("I5 asked for but not open yet: the start does not take it away either", (m_.requests.append(("setup", {"urls": []})), m_.setup_wanted())[1])

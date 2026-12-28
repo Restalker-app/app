@@ -44,7 +44,7 @@ with sync_playwright() as pw:
     say("2 no other boxed notice either", not vis, vis); shot("products.png")
     M.st["setup_open"] = True; pg.wait_for_timeout(2500)
     say("3 the sign-in window is open: one line with Done", pg.is_visible("#pushBanner") and "Done" in pg.inner_text("#pushBanner") and len(pg.inner_text("#pushBanner")) < 110, pg.inner_text("#pushBanner"))
-    pg.click("#pushBanner button"); pg.wait_for_timeout(500); say("4 Done asks for the check", "probe" in M.asked, M.asked)
+    pg.click("#pushBanner button >> nth=1"); pg.wait_for_timeout(400); pg.click("#pushBanner button >> nth=0"); pg.wait_for_timeout(500); say("4 Show window and Done ask for just that", M.asked[-2:] == ["show", "probe"], M.asked)
     M.st["setup_note"] = "This tracker is checking your browser."; pg.wait_for_timeout(2500); say("5 a site that checks the browser is said there", "checking your browser" in pg.inner_text("#pushBanner"))
     M.st["setup_open"] = False; M.st["setup_note"] = ""; pg.wait_for_timeout(2500); say("6 gone when the window is", not pg.is_visible("#pushBanner"))
     pg.goto(U + "/trackers", wait_until="domcontentloaded"); pg.wait_for_timeout(3000); tx = pg.inner_text("#pagebody"); shot("trackers.png")
