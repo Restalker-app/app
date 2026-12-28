@@ -69,3 +69,4 @@ print(*det()[:8], sep="\n  ", flush=True)
 for n in range(3):
     np = subprocess.Popen(["notepad.exe"]); time.sleep(4); t0 = time.time(); r = orig(PIDS()); print("bring_forward itself ->", r, f"{time.time() - t0:.1f} s", order()[:8], flush=True)
 print([l.strip()[:200] for l in open(os.path.join(F, "debug.log"), encoding="utf-8", errors="replace") if "[push]" in l][-8:])
+# run 4
