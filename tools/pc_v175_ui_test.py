@@ -59,6 +59,10 @@ with sync_playwright() as pw:
     # the activity and the purchases
     pg.goto(U + "/activity", wait_until="domcontentloaded"); pg.wait_for_timeout(1500); shot("activity.png")
     say("13 Activity opens", "Restocks and purchases" in pg.inner_text("#pagebody"))
+    ol = pg.evaluate("[orderLink('GameStop','1234500067',true), orderLink('Amazon','111-2223334-5556667',true), orderLink('Walmart','',true), orderLink('Costco','123456',true)]")
+    say("13b every purchase shows its order number once, as the link", ol[0].count("1234500067") == 1 and "gamestop.com" in ol[0] and ">Order 111-2223334-5556667<" in ol[1] and "your Walmart orders" in ol[2] and ol[3] == "Order 123456", ol)
+    ph = pg.evaluate("""purchHtml([{t: Date.now()/1000, store: 'GameStop', product: 'Star Trek Bundle', price: 99.99, order: '1234500067', by: 'Edge', key: 'k'}])""")
+    say("13c ... in the Purchases box too", ph.count("1234500067") == 1 and "undefined" not in ph, ph[-500:])
     # own window: Restalker's page as an app window makes an older tab step aside; both know what they are
     say("14 a tab is a tab", app._PAGE["last_poll"] > 0 and app._PAGE["last_own"] == 0)
     p2 = cx.new_page(); p2.add_init_script("const _m = window.matchMedia.bind(window); window.matchMedia = q => /standalone/.test(q) ? {matches: true, addListener(){}, addEventListener(){}} : _m(q);")
