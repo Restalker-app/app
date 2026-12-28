@@ -21,7 +21,7 @@ jobs:
         shell: cmd
         run: |
           set Z=
-          if "%Z%"=="" set Z=pc_test.zip
+          if "%Z%"=="" set Z=pc_front.zip
           py tools\pc_win_front_test.py "%RUNNER_TEMP%\rk" "releases\%Z%"
           echo test ended with %ERRORLEVEL%
           exit /b 0
