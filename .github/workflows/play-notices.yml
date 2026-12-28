@@ -1,0 +1,21 @@
+# TEST BRANCH ONLY: what Google Play's three notices look at, read from the finished store file. No keys, nothing is published.
+name: play-notices
+on: { push: { branches: ["test-play-notices"] } }
+permissions: { contents: read }
+jobs:
+  look:
+    strategy: { fail-fast: false, matrix: { v: [now, fix8, fix9] } }
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "${{ matrix.v == 'fix9' && '9.1.0' || '8.14.3' }}" }
+      - name: build
+        run: |
+          bash android/ci/notices.sh ${{ matrix.v }} > out.txt 2>&1 || echo "ENDED WITH AN ERROR" >> out.txt
+          tail -c 60000 out.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: "n-${{ matrix.v }}", path: "out.txt\nfound/**", if-no-files-found: ignore }
