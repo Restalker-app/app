@@ -50,10 +50,6 @@ def helper():
     return lambda what, post=False, own=False: call(f"http://127.0.0.1:{k['port']}/{what}?w={k['word']}" + ("&own=1" if own else ""), post)
 st = lambda: call(B + "/api/status")
 import focus_guard
-subprocess.Popen(["notepad.exe"]); time.sleep(3)
-bat(); wait(st, 240); time.sleep(25); call(B + "/push/setup", True, 20)
-wait(lambda: ((st() or {}).get("push") or {}).get("setup_open"), 40); time.sleep(12); print("after 12 s", order(), flush=True)
-pid = next((p.pid for p in psutil.process_iter(["cmdline"]) if "--rk-store=alerts-setup" in " ".join(p.info["cmdline"] or []) and "--type=" not in " ".join(p.info["cmdline"] or [])), None)
 def det():
     out = []
     def cb(h, _):
@@ -61,9 +57,15 @@ def det():
         if u.IsWindowVisible(h) and b.value: out.append((q.value, b.value[:40], r.left, r.top, r.right - r.left, r.bottom - r.top, bool(u.GetWindowLongW(h, -20) & 8), h == u.GetForegroundWindow()))
         return True
     u.EnumWindows(ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)(cb), 0); return out
-print("sign-in pid", pid, *det(), sep="\n  ", flush=True)
-np = subprocess.Popen(["notepad.exe"]); time.sleep(4); print("notepad opened", order(), flush=True)
-print("press Show window", call(B + "/push/show", True, 20)); time.sleep(5); print("after the button", order(), *det()[:8], sep="\n  ", flush=True)
-np = subprocess.Popen(["notepad.exe"]); time.sleep(4); print("bring_forward itself ->", focus_guard.bring_forward(pid)); time.sleep(1); print(order(), *det()[:8], sep="\n  ", flush=True)
+PIDS = lambda: next((p.pid for p in psutil.process_iter(["cmdline"]) if "--rk-store=alerts-setup" in " ".join(p.info["cmdline"] or []) and "--type=" not in " ".join(p.info["cmdline"] or [])), None)
+orig = focus_guard.bring_forward
+bat(); wait(st, 240); call(B + "/push/setup", True, 20)
+for n in range(9):
+    time.sleep(6); pid = PIDS(); print(f"-- {6 * (n + 1)} s, pid {pid}", *[d for d in det() if d[0] == pid or d[-1]], sep="\n  ", flush=True)
+subprocess.Popen(["notepad.exe"]); time.sleep(4); print("notepad opened", order(), flush=True)
+t0 = time.time(); print("press Show window", call(B + "/push/show", True, 20))
+for n in range(8): time.sleep(2); print(f"   {time.time() - t0:.0f} s", order()[:8], flush=True)
+print(*det()[:8], sep="\n  ", flush=True)
+for n in range(3):
+    np = subprocess.Popen(["notepad.exe"]); time.sleep(4); t0 = time.time(); r = orig(PIDS()); print("bring_forward itself ->", r, f"{time.time() - t0:.1f} s", order()[:8], flush=True)
 print([l.strip()[:200] for l in open(os.path.join(F, "debug.log"), encoding="utf-8", errors="replace") if "[push]" in l][-8:])
-# run 2
