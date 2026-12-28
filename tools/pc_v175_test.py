@@ -212,4 +212,8 @@ class U_:
     def SetWindowPos(s, h, z, *a): s.put.append((h, z))
 u1 = U_(4); fg._let_down(u1, SN(HWND=lambda z: z), 7, sleep=lambda s: None); u2 = U_(10 ** 9); fg._let_down(u2, SN(HWND=lambda z: z), 7, sleep=lambda s: time.sleep(.01), most=.2)
 ok("M1 a window kept above the others is an ordinary one again once you work in it, or after a minute", u1.put == [(7, -2)] and u1.n == 4 and u2.put == [(7, -2)], (u1.put, u1.n, u2.put))
+fg._why.clear(); fg.suspend(True, "tracker sign-in"); fg.suspend(False, "store sign-in"); m2a = fg._suspended; fg.suspend(False, "tracker sign-in"); m2b = fg._suspended
+srcs = "".join(open(os.path.join(PC, f_), encoding="utf-8").read() for f_ in os.listdir(PC) if f_.endswith(".py") and f_ != "focus_guard.py")
+bare = re.findall(r"focus_guard\.suspend\((?:[^(),]|\([^()]*\))*\)", srcs)
+ok("M2 the start of the buying browser does not take the sign-in window out of your sight again: every pause has its own name", m2a is True and m2b is False and not bare, (m2a, m2b, bare))
 print(f"all: {N[0]} passed, {N[1]} failed"); sys.stdout.flush(); os._exit(1 if N[1] else 0)
