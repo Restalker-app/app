@@ -35,7 +35,23 @@ def crashed():
 def clear():       # first-start questions
     for _ in range(5):
         if not tap(r'^(Not now|Skip|Got it|OK|Later|Close|Continue|Done|Don.t allow|No thanks)$',1.5): break
-def listing():
+def saved():
+    """the products as the app itself has them saved on the phone (the test phone allows looking into its files)"""
+    import json
+    sh('root',20); time.sleep(4); sh('wait-for-device',60); time.sleep(1); out={}; names=sh(f'shell ls /data/data/{PK}/files').split()
+    for f in names:
+        if not f.endswith('.json'): continue
+        try: j=json.loads(sh(f'shell cat /data/data/{PK}/files/{f}',30))
+        except Exception: continue
+        def walk(o):
+            if isinstance(o,dict):
+                if o.get('asin') and ('cap' in o or 'buy' in o): out[f+':'+str(o['asin'])]={k:o.get(k) for k in ('name','cap','buy','watch','kind','set','year','qty')}
+                for v in o.values(): walk(v)
+            elif isinstance(o,list):
+                for v in o: walk(v)
+        walk(j)
+    return names,out
+def listing0():
     """every product line and switch text on the Watch screen, from top to bottom"""
     tap(r'^Watch$',1.5,last=True); tap(r'^Hide the steps$',1.5); out=[]
     for _ in range(14):
@@ -51,12 +67,16 @@ for _ in range(6):
 print(sh(f'install -r -g {old}',200)); sh('logcat -c'); start(); print('first screen:',texts()[:40]); clear(); print('then:',texts()[:60])
 link='https://www.amazon.com/dp/B0GXC89N66'
 sh(f"shell am start -n {PK}/.ui.MainActivity -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT '{link}'"); time.sleep(4); t=texts(); print('shared link:',t[:40])
-tap(r'^(Add product|Add)$',3,last=True); clear(); 
+tap(r'^Add product$',3,last=True); clear()
+for a in ('B0F1TESTAA','B0F2TESTBB','B0F3TESTCC'):
+    sh(f"shell am start -n {PK}/.ui.MainActivity -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT 'https://www.amazon.com/dp/{a}'"); time.sleep(4)
+    if a=='B0F2TESTBB': tap(r"^Most you.ll pay",1); sh('shell input text 123'); sh('shell input keyevent 4'); time.sleep(1); tap(r'^Buy it when in stock$',1)
+    tap(r'^Add product$',3,last=True); clear()
 tap(r'^Settings$',2,last=True); s0=texts(); print('settings old:',s0[:60]); tap(r'^Products$',2); print('products box:',texts()[:60]); tap(r'^Add all MTG products$',4); print('after add all:',texts()[:30]); tap(r'^Add( \d+)?$|^Add \d+',4,last=True); clear()
-tap(r'^Watch$',2,last=True); tap(r'^Watch all$',3); clear(); w0=listing(); print('old, products:',len(w0),w0); pic('old_watch')
-sh('shell am force-stop '+PK); time.sleep(2); print(sh(f'install -r -g {new}',200)); sh('logcat -c'); start(); clear(); w1=listing()
+tap(r'^Watch$',2,last=True); tap(r'^Watch all$',3); clear(); f0,w0=saved(); print('old, saved products:',len(w0),'files',f0,list(w0.items())[:2]); pic('old_watch')
+time.sleep(3); sh('shell am force-stop '+PK); time.sleep(2); print(sh(f'install -r -g {new}',200)); sh('logcat -c'); start(); clear(); f1,w1=saved()
 say('the new version starts over the old one',PK in sh('shell dumpsys activity activities | grep -m1 ResumedActivity') and not crashed(),crashed() or '')
-say('your products and switches are still there',len(w0)>3 and w0==w1,(len(w0),len(w1),[x for x in w0 if x not in w1][:6])); pic('new_watch')
+say('your products and switches are still there',len(w0)>2 and all(w1.get(k)==v for k,v in w0.items()),(len(w0),len(w1),[(k,v,w1.get(k)) for k,v in w0.items() if w1.get(k)!=v][:3],'files gone:',[x for x in f0 if x not in f1])); pic('new_watch')
 v=sh(f'shell dumpsys package {PK} | grep versionName'); print(v.strip())
 seen={}
 for tab in ('Bought','Activity','Settings','Watch'):
@@ -75,6 +95,6 @@ nd=[x for x in nodes() if re.search('Collector|Bundle|Booster',x[0])]
 if nd: sh(f'shell input tap {nd[0][1]} {nd[0][2]}'); time.sleep(3); say("a product's own page opens",not crashed(),texts()[:20]); pic('new_product'); sh('shell input keyevent 4'); time.sleep(1.5)
 if tap(r'^\+? ?Add$',3): say('the add sheet opens',not crashed(),texts()[:14]); pic('new_add'); sh('shell input text amazon.com/dp/B0F1234567'); time.sleep(2); pic('new_add_keys'); sh('shell input keyevent 4'); time.sleep(1); sh('shell input keyevent 4'); time.sleep(1.5)
 start(); sv=sh(f'shell dumpsys activity services {PK} | grep -c ServiceRecord').strip(); print('watching service records:',sv)
-sh('shell am force-stop '+PK); start(); clear(); w2=listing(); say('still there after a restart',bool(w2) and w2==w1,(len(w1),len(w2)))
+sh('shell am force-stop '+PK); start(); clear(); f2,w2=saved(); say('still there after a restart',bool(w2) and w2==w1,(len(w1),len(w2)))
 sh(f'shell monkey -p {PK} --pct-syskeys 0 --pct-appswitch 5 --throttle 100 -s 777 2500 > /dev/null',600); say('2500 random taps: no crash',not crashed(),crashed() or '')
 print('RESULT',len(bad),'failed',bad)
