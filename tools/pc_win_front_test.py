@@ -66,3 +66,4 @@ np = subprocess.Popen(["notepad.exe"]); time.sleep(4); print("notepad opened", o
 print("press Show window", call(B + "/push/show", True, 20)); time.sleep(5); print("after the button", order(), *det()[:8], sep="\n  ", flush=True)
 np = subprocess.Popen(["notepad.exe"]); time.sleep(4); print("bring_forward itself ->", focus_guard.bring_forward(pid)); time.sleep(1); print(order(), *det()[:8], sep="\n  ", flush=True)
 print([l.strip()[:200] for l in open(os.path.join(F, "debug.log"), encoding="utf-8", errors="replace") if "[push]" in l][-8:])
+# run 2
