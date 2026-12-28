@@ -64,7 +64,7 @@ with sync_playwright() as pw:
     ph = pg.evaluate("""purchHtml([{t: Date.now()/1000, store: 'GameStop', product: 'Star Trek Bundle', price: 99.99, order: '1234500067', by: 'Edge', key: 'k'}])""")
     say("13c ... in the Purchases box too", ph.count("1234500067") == 1 and "undefined" not in ph, ph[-500:])
     # own window: Restalker's page as an app window makes an older tab step aside; both know what they are
-    say("14 a tab is a tab", app._PAGE["last_poll"] > 0 and app._PAGE["last_own"] == 0)
+    say("14 a tab is a tab", app._PAGE["last_page"] > 0 and app._PAGE["last_own"] == 0)
     p2 = cx.new_page(); p2.add_init_script("const _m = window.matchMedia.bind(window); window.matchMedia = q => /standalone/.test(q) ? {matches: true, addListener(){}, addEventListener(){}} : _m(q);")
     pg.goto(U + "/", wait_until="domcontentloaded"); pg.wait_for_timeout(2000); p2.goto(U + "/", wait_until="domcontentloaded"); p2.wait_for_timeout(3000)
     say("15 the own window tells the program", app._PAGE["last_own"] > now); say("16 the old tab steps aside by itself", "open in another window" in pg.inner_text("body") and "Restalker is open" not in p2.inner_text("body")[:200], pg.inner_text("body")[:120])
