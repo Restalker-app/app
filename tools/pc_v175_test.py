@@ -158,15 +158,17 @@ import keeper, lifeline
 R_ = lambda t_: bool(re.fullmatch(keeper.OWN_TITLE, t_))
 ok("J1 only Restalker's own window is closed: no tab, no other window, not the black one", R_("Restalker v175") and R_("Restalker v176b") and R_("Restalker (open in another window)") and not any(R_(x) for x in ("Restalker v175 - Google Chrome", "Restalker", "Restalker v175 - Profile 1 - Microsoft Edge", "Restalker v175 and 4 more pages", "MTG restock - Google Chrome")))
 import app
-calls = []; app._PAGE.update(last_poll=0.0, last_own=0.0); app.log = lambda *a, **k: None
+calls = []; app._PAGE.update(last_poll=0.0, last_own=0.0, last_page=0.0); app.log = lambda *a, **k: None
 ok("J2 no Chrome or Edge: an ordinary tab, at once", app._open_own("U", tab=lambda u: calls.append("tab"), own=lambda u: False) == "tab" and calls == ["tab"])
 calls.clear(); app._open_own("U", tab=lambda u: calls.append("tab"), own=lambda u: True, wait=1.0); time.sleep(2.0); ok("J3 the window does not come: an ordinary tab after a while", calls == ["tab"], calls)
-calls.clear(); app._open_own("U", tab=lambda u: calls.append("tab"), own=lambda u: True, wait=2.0); app._PAGE["last_poll"] = time.time() + 1; time.sleep(3); ok("J4 it came: nothing more is opened", calls == [])
+calls.clear(); app._open_own("U", tab=lambda u: calls.append("tab"), own=lambda u: True, wait=2.0); app._PAGE["last_page"] = time.time() + 1; time.sleep(3); ok("J4 it came: nothing more is opened", calls == [])
 def upd(poll, own_):
-    calls.clear(); app._PAGE.update(last_poll=0.0, last_own=0.0); app._open_page_once("U", True, opener=lambda u: calls.append("new"), wait=1.5, own=lambda u: calls.append("own"))
-    if poll: app._PAGE["last_poll"] = time.time() + .5
+    calls.clear(); app._PAGE.update(last_poll=0.0, last_own=0.0, last_page=0.0); app._open_page_once("U", True, opener=lambda u: calls.append("new"), wait=1.5, own=lambda u: calls.append("own"))
+    if poll: app._PAGE["last_page"] = time.time() + .5
     if own_: app._PAGE["last_own"] = time.time() + .5
     time.sleep(2.6); return list(calls)
+calls.clear(); app._PAGE.update(last_poll=0.0, last_own=0.0, last_page=0.0); app._open_page_once("U", True, opener=lambda u: calls.append("new"), wait=1.5, own=lambda u: calls.append("own")); app.app.test_client().get("/api/status"); time.sleep(.8); mid = list(calls); app.app.test_client().get("/api/status?own=1"); time.sleep(2)
+ok("J6 the helper's own question is not taken for the page (found on Windows: a second window)", mid == [] and calls == [], (mid, calls))
 ok("J5 after an update: its own window comes back - nothing opens; an old tab comes back - it gets its own window; none - a new one", (upd(1, 1), upd(1, 0), upd(0, 0)) == ([], ["own"], ["new"]))
 # ---- K after Close: the helper stays as long as a page still shows "Start again"
 import urllib.request
@@ -186,4 +188,7 @@ sf_ = keeper.start_file; keeper.start_file = lambda *a, **k: "same"; ra = k2.job
 ok("K6 Start again pressed while Close is still at work is done right after it - once", ra and rb and rc is False and did == ["close", "close", "open"] and k2.state == "up" and not k2.busy, (ra, rb, rc, did, k2.state))
 import updater
 ok("K5 the restart note it writes is the one the program looks for", os.path.join(updater.WORK, updater.FLAG) == keeper.FLAG)
+import browser_fetch as bf
+ran = []; bf.INSTALLS["camoufox"].update(state="not installed yet", tried=False); bf.start_engine_install("camoufox", None, runner=lambda c: ran.append(c) or (0, "")); time.sleep(.6)
+ok("L1 after the add-on changed the browser library both of its browsers are put in place for it", ran and ran[-1][:3] == ["-m", "playwright", "install"] and set(ran[-1][3:]) == {"chromium", "firefox"}, ran)
 print(f"all: {N[0]} passed, {N[1]} failed"); sys.stdout.flush(); os._exit(1 if N[1] else 0)
