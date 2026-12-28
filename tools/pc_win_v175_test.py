@@ -51,7 +51,8 @@ for sec in (5, 12, 20, 35, 50, 70, 90):
     p = ((st() or {}).get("push") or {}); seen.append((sec, bool(p.get("setup_open")), [(w[1], w[3]) for w in wins() if w[2]], (st() or {}).get("running")))
 print("   sign-in window over time:", *seen, sep="\n     ", flush=True)
 ok("2 the sign-in window, pressed at the start, comes and STAYS while the watching runs", pressed and all(x[1] and x[2] for x in seen[2:]) and any(x[3] for x in seen), pressed)
-ok("3 it stands in front", any(w[1] for x in seen[:4] for w in x[2]), "")
+front0 = any(w[1] for x in seen for w in x[2]); subprocess.Popen(["notepad.exe"]); time.sleep(3)
+call(B + "/push/show", True, 20); ok("3 it stands in front at the start, and again when Show window is pressed", front0 and wait(lambda: any(w[2] and w[3] for w in wins()), 15), (front0, wins()))
 call(B + "/push/probe", True, 20); ok("4 Done closes it", wait(lambda: not [w for w in wins() if w[2]], 40)); ok("5 and the listening takes over", wait(lambda: ((st() or {}).get("push") or {}).get("connected"), 150))
 own = keeper.own_windows
 ok("6 Restalker's page stands in a window of its own", wait(own, 60), (own(), wins()))
