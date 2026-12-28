@@ -1,0 +1,68 @@
+"""v175 on a REAL Windows machine: Restalker's own window (opens, Close closes it and nothing else, Start again makes no second one),
+Start again long after Close, the tracker sign-in window pressed while the program starts, product photos by number, the renamed browser.
+usage: py tools/pc_win_v175_test.py <work folder> <update zip>"""
+import ctypes, json, os, shutil, subprocess, sys, time, urllib.request, zipfile
+from ctypes import wintypes
+W = os.path.abspath(sys.argv[1]); shutil.rmtree(W, ignore_errors=True); os.makedirs(W)
+HERE = os.path.dirname(os.path.abspath(__file__))
+subprocess.run([sys.executable, os.path.join(HERE, "pc_starter.py"), os.path.abspath(sys.argv[2]), os.path.join(W, "n.zip")])
+zipfile.ZipFile(os.path.join(W, "n.zip")).extractall(W); F = os.path.join(W, "Restalker"); B = "http://127.0.0.1:8001"
+import psutil
+sys.path.insert(0, F); import keeper
+u = ctypes.windll.user32; N = [0, 0]
+def ok(n, c, more=""):
+    N[0 if c else 1] += 1; print(("PASS " if c else "FAIL ") + n + "  | " + str(more)[:400], flush=True); return c
+def call(url, post=False, t=6):
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, data=b"" if post else None, method="POST" if post else "GET"), timeout=t) as r: return json.loads(r.read().decode("utf-8", "replace"))
+    except Exception: return None
+def wait(fn, s, step=.5):
+    t = time.time()
+    while time.time() - t < s:
+        v = fn()
+        if v: return v
+        time.sleep(step)
+def wins():
+    out = []
+    def cb(h, _):
+        pid = wintypes.DWORD(0); u.GetWindowThreadProcessId(h, ctypes.byref(pid))
+        if u.IsWindowVisible(h):
+            b = ctypes.create_unicode_buffer(200); u.GetWindowTextW(h, b, 200)
+            try: p = psutil.Process(pid.value); n = p.name().lower(); c = " ".join(p.cmdline())
+            except Exception: n = c = ""
+            if b.value and n in ("chrome.exe", "msedge.exe"): out.append((n, b.value[:80], "alerts-setup" in c, h == u.GetForegroundWindow()))
+        return True
+    u.EnumWindows(ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)(cb), 0); return out
+def order():
+    """the windows from the front to the back: True = the sign-in window, None = Notepad, False = any other"""
+    out = []
+    def cb(h, _):
+        pid = wintypes.DWORD(0); u.GetWindowThreadProcessId(h, ctypes.byref(pid)); b = ctypes.create_unicode_buffer(200); u.GetWindowTextW(h, b, 200)
+        if u.IsWindowVisible(h) and b.value:
+            try: c = " ".join(psutil.Process(pid.value).cmdline())
+            except Exception: c = ""
+            out.append(True if "alerts-setup" in c else None if "Notepad" in b.value else False)
+        return True
+    u.EnumWindows(ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)(cb), 0); return out
+def bat(): subprocess.Popen(["cmd", "/c", "start_app.bat"], cwd=F, creationflags=0x00000010)
+def helper():
+    k = wait(lambda: (lambda d: d if d and d.get("port") else None)(call(B + "/api/keeper")), 60)
+    return lambda what, post=False, own=False: call(f"http://127.0.0.1:{k['port']}/{what}?w={k['word']}" + ("&own=1" if own else ""), post)
+st = lambda: call(B + "/api/status")
+import focus_guard
+subprocess.Popen(["notepad.exe"]); time.sleep(3)
+bat(); wait(st, 240); time.sleep(25); call(B + "/push/setup", True, 20)
+wait(lambda: ((st() or {}).get("push") or {}).get("setup_open"), 40); time.sleep(12); print("after 12 s", order(), flush=True)
+pid = next((p.pid for p in psutil.process_iter(["cmdline"]) if "--rk-store=alerts-setup" in " ".join(p.info["cmdline"] or []) and "--type=" not in " ".join(p.info["cmdline"] or [])), None)
+def det():
+    out = []
+    def cb(h, _):
+        q = wintypes.DWORD(0); u.GetWindowThreadProcessId(h, ctypes.byref(q)); b = ctypes.create_unicode_buffer(200); u.GetWindowTextW(h, b, 200); r = wintypes.RECT(); u.GetWindowRect(h, ctypes.byref(r))
+        if u.IsWindowVisible(h) and b.value: out.append((q.value, b.value[:40], r.left, r.top, r.right - r.left, r.bottom - r.top, bool(u.GetWindowLongW(h, -20) & 8), h == u.GetForegroundWindow()))
+        return True
+    u.EnumWindows(ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)(cb), 0); return out
+print("sign-in pid", pid, *det(), sep="\n  ", flush=True)
+np = subprocess.Popen(["notepad.exe"]); time.sleep(4); print("notepad opened", order(), flush=True)
+print("press Show window", call(B + "/push/show", True, 20)); time.sleep(5); print("after the button", order(), *det()[:8], sep="\n  ", flush=True)
+np = subprocess.Popen(["notepad.exe"]); time.sleep(4); print("bring_forward itself ->", focus_guard.bring_forward(pid)); time.sleep(1); print(order(), *det()[:8], sep="\n  ", flush=True)
+print([l.strip()[:200] for l in open(os.path.join(F, "debug.log"), encoding="utf-8", errors="replace") if "[push]" in l][-8:])
