@@ -41,10 +41,11 @@ w32 = taskbar._Win()
 def parked(): return [(h, w32.title(h)[:40], w32.cls(h)[:20]) for h, p, off in w32.windows() if off and w32.ours(p)]
 PROG = lambda b: [x for x in b if ("Chrome" in x[1] or "Edge" in x[1] or "Chromium" in x[1] or "cmd.exe" in x[1] or "Playwright" in x[0] or "Testing" in x[0] or "Restalker" in x[0]) and x[1] not in ("Chrome", "MSEdge", "Restalker.PC")]
 own = lambda: w32.own(); st = lambda: call(B + "/api/status"); mine = lambda: [x for x in bar() if x[1] == "Restalker.PC"]
-C = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
+import lifeline
+C = lifeline._own_window_browser(); print("your ordinary browser here:", C); TAB = "Edge" if "edge" in C.lower() else "Google Chrome"
 def key(): u.keybd_event(0x12, 0, 0, 0); u.keybd_event(0x12, 0, 2, 0)
 def front(h): key(); u.ShowWindow(h, 9 if u.IsIconic(h) else 5); u.SetForegroundWindow(h)
-subprocess.Popen([C, "--no-first-run", "--no-default-browser-check", "--remote-debugging-port=9555", f"--user-data-dir={W}\\you", "--start-maximized", "https://example.com"]) if 0 else subprocess.Popen([C, "--no-first-run", "--no-default-browser-check", "--start-maximized", "https://example.com"]); time.sleep(8)
+subprocess.Popen([C, "--no-first-run", "--no-default-browser-check", "--start-maximized", "https://example.com"]); time.sleep(8)
 print("bar before:", bar())
 subprocess.Popen(["cmd", "/c", "start_app.bat"], cwd=F, creationflags=0x10); s = wait(st, 240); ok("1 the program is up", s, s and s.get("version")); ok("1b it is v176", s and s.get("version") == "v176", s and s.get("version"))
 ok("2 its page stands in a window of its own", wait(own, 60)); ok("3 with Restalker's own icon", wait(mine, 20), bar())
@@ -58,12 +59,12 @@ while time.time() - t < 150:
     time.sleep(1)
 print("   seen for a moment:", most[:12]); ok("4 its working browsers run (parked windows)", seen >= 2, (seen, parked())); ok("5 and none of their icons, nor the black window's, stays", not PROG(bar()) and max(long_.values(), default=0) <= 6, (bar(), long_))
 print("   program says:", [l for l in ((st() or {}).get("log") or []) if "taskbar" in str(l)][-4:]); shot("a_running")
-con = [h for h, p, o in w32.windows() if w32.cls(h) in ("ConsoleWindowClass", "CASCADIA_HOSTING_WINDOW_CLASS") and w32.title(h).strip().endswith("Restalker")]; ok("6 the black window is there, minimized, without an icon", con and u.IsIconic(con[0]) and not [x for x in bar() if x[0].startswith("Restalker -") and x[1] != "Restalker.PC"], [(w32.cls(h), w32.title(h)) for h in con])
+con = [h for h, p, o in w32.windows() if w32.cls(h) in ("ConsoleWindowClass", "CASCADIA_HOSTING_WINDOW_CLASS") and w32.title(h).strip().startswith(("Restalker", "Administrator:  Restalker"))]; ok("6 the black window is there, minimized, without an icon", con and u.IsIconic(con[0]) and not [x for x in bar() if x[0].startswith("Restalker -") and x[1] != "Restalker.PC"], [(w32.cls(h), w32.title(h)) for h in con])
 # a window opened on purpose has its icon, and loses it when it is done
 call(B + "/push/setup", True, 20); vis = lambda: [h for h, p, off in w32.windows() if not off and "alerts-setup" in " ".join(psutil.Process(p).cmdline() if psutil.pid_exists(p) else [])]
 a = wait(vis, 60); time.sleep(3); b1 = PROG(bar()); ok("7 the tracker sign-in window, opened by you, has its icon", a and b1, b1); call(B + "/push/probe", True, 20); ok("8 and it is gone after Done", wait(lambda: not vis(), 40) and wait(lambda: not PROG(bar()), 20), bar())
 # the old tab
-subprocess.Popen([C, "http://localhost:8001/"]); time.sleep(6); tabs = lambda: [h for h, p, o in w32.windows() if "Restalker" in w32.title(h) and "Google Chrome" in w32.title(h)]
+subprocess.Popen([C, "http://localhost:8001/"]); time.sleep(6); tabs = lambda: [h for h, p, o in w32.windows() if "Restalker" in w32.title(h) and "Edge" in w32.title(h) + ("" if TAB == "Edge" else w32.title(h).replace("Google Chrome", "Edge"))]
 ok("9 the page opened in a Chrome tab as well: it leaves the lead to the window", tabs() and "open in another" in w32.title(tabs()[0]) and own() and "v176" in w32.title(own()[0]), [w32.title(h) for h in tabs() + own()])
 front(tabs()[0]); time.sleep(8); front(own()[0]); time.sleep(3); front(tabs()[0]); time.sleep(6)
 ok("10 the tab only looked at (it covers the window): the window keeps the lead", "open in another" in w32.title(tabs()[0]) and "v176" in w32.title(own()[0]), [w32.title(h) for h in tabs() + own()]); shot("b_tab")
@@ -75,18 +76,26 @@ def seek(c, d=0):
         if (y.Name or "").lower().strip() == "pin to taskbar": return y
         z = seek(y, d + 1)
         if z: return z
-try:
-    x = [i for i in bar(True) if "Restalker.PC" in i.AutomationId][0]; x.RightClick(simulateMove=False); time.sleep(3); it = None
-    for c in ua.GetRootControl().GetChildren():
-        if c.ClassName not in ("Shell_TrayWnd", "Progman", "WorkerW"): it = it or seek(c)
-    shot("c_menu"); it.Click(simulateMove=False); time.sleep(4)
-except Exception as e: print("pin:", repr(e)[:200])
+for go in range(4):
+    if mine() and "pinned" in mine()[0][0]: break
+    try:
+        x = [i for i in bar(True) if "Restalker.PC" in i.AutomationId][0]; x.RightClick(simulateMove=False); time.sleep(3); it = None
+        for c in ua.GetRootControl().GetChildren():
+            if c.ClassName not in ("Shell_TrayWnd", "Progman", "WorkerW"): it = it or seek(c)
+        if go == 0: shot("c_menu")
+        if go < 2: it.Click(simulateMove=False)
+        else: it.GetInvokePattern().Invoke()
+        time.sleep(4)
+    except Exception as e: print("   pin, try", go, repr(e)[:150]); time.sleep(2)
 import comtypes.client as cc
 for l in glob.glob(os.path.expandvars(r"%APPDATA%\Microsoft\Internet Explorer\Quick Launch\User Pinned\*\*\Restalker*.lnk")) + glob.glob(os.path.expandvars(r"%APPDATA%\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar\Restalker*.lnk")):
     try: s_ = cc.CreateObject("WScript.Shell", dynamic=True).CreateShortcut(l); print("   the pin:", s_.TargetPath, s_.Arguments, s_.IconLocation)
     except Exception as e: print(repr(e)[:80])
 ok("12 pinned", mine() and "pinned" in mine()[0][0], mine())
-press = lambda: [i for i in bar(True) if "Restalker.PC" in i.AutomationId][0].Click(simulateMove=False)
+def press():
+    for _ in range(3):
+        try: return [i for i in bar(True) if "Restalker.PC" in i.AutomationId][0].Click(simulateMove=False)
+        except Exception as e: print("   press:", repr(e)[:120]); time.sleep(1)
 u.ShowWindow(own()[0], 6); time.sleep(2); press(); time.sleep(3); ok("13 the icon pressed while the window is minimized: it is there again", not u.IsIconic(own()[0]) and len(own()) == 1)
 # its X closes the program (as always); the pinned icon starts it again
 u.PostMessageW(own()[0], 0x10, 0, 0); ok("14 the window closed with its X: the program closes too", wait(lambda: not own(), 15) is not None and wait(lambda: not st(), 90)); time.sleep(12); ok("15 the pinned icon stays", mine() and "running" not in mine()[0][0], bar()); shot("d_closed")
