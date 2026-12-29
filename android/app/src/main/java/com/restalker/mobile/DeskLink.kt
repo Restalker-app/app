@@ -49,13 +49,13 @@ object DeskLink {
     /** 1.1.13: who buys right now - "here" | "pc" | "other" | "none" (core Link.buyRole: the buying's own rule, for every label). */
     fun role(): String = try {
         val l = get(); val st = RkApp.store().settings()
-        l.buyRole(st.buyMode, st.failover, Relay.enabled && l.raceReady())
+        l.buyRole(st.buyMode, st.failover)
     } catch (e: Exception) { "here" }
 
     /** 1.1.13: the words for a device that does not buy now. */
     fun roleWords(r: String = role()): String = when (r) {
         "pc" -> "your PC buys"
-        "other" -> "your other phone / tablet buys"
+        "watch" -> "watching only - buying is off on your PC and here"
         "none" -> "nobody buys now - your PC is not running"
         else -> "this device buys" }
 
@@ -91,6 +91,7 @@ object DeskLink {
         Thread({
             val r = try { get().cycle() } catch (e: Exception) { "failed: ${e.message?.take(80)}" } finally { running = false }
             lastResult = r
+            try { if (get().linked()) get().pcHours().let { h -> WatchService.instance?.engine?.restocks?.fromPc(h?.first, h?.second, System.currentTimeMillis()) } } catch (e: Exception) { }
             failsInRow = if (r == "ok" || r == "not linked") 0 else failsInRow + 1
             // 1.0.4: the message service refused (429 = its limit) - ask it how many of the day's messages are left and when they start again
             // (1.0.6: only while something of this link still goes over that service - the relay carries the link otherwise)

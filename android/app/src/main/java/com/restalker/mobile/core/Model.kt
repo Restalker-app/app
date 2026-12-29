@@ -263,6 +263,7 @@ data class Settings(
     val storesWatch: Boolean = true,
     val storesOnData: Boolean = false,
     val storeBuy: List<String> = emptyList(),
+    val storeOff: List<String> = emptyList(),      // stores YOU switched off: signing in there does not switch them on
     val storeSigninAt: Map<String, Long> = emptyMap(),
     // 1.1.11: a thank-you code typed here (Settings, About) - a star beside the app's name, nothing else (core/Extras.kt)
     val supporterCode: String = "",
@@ -278,7 +279,7 @@ data class Settings(
         "noticeHidden" to noticeHidden, "noticeV" to 1, "modeV" to modeV, "attnDaily" to attnDaily, "attnSeen" to attnSeen,
         "hoursOn" to hoursOn, "hoursFrom" to hoursFrom, "hoursTo" to hoursTo, "reportAsked" to reportAsked, "batterySave" to batterySave,
         "setupFolded" to setupFolded, "reopenAfterUpdate" to reopenAfterUpdate,
-        "storesWatch" to storesWatch, "storesOnData" to storesOnData, "storeBuy" to storeBuy, "storeSigninAt" to storeSigninAt, "supporterCode" to supporterCode, "dataTier" to dataTier)
+        "storesWatch" to storesWatch, "storesOnData" to storesOnData, "storeBuy" to storeBuy, "storeOff" to storeOff, "storeSigninAt" to storeSigninAt, "supporterCode" to supporterCode, "dataTier" to dataTier)
     companion object {
         const val MIN_INTERVAL = 60
         val BUY_MODES = listOf("pc", "phone", "both")
@@ -305,6 +306,7 @@ data class Settings(
                 batterySave = m["batterySave"] != false, setupFolded = m["setupFolded"] == true, reopenAfterUpdate = m["reopenAfterUpdate"] != false,
                 storesWatch = m["storesWatch"] != false, storesOnData = m["storesOnData"] == true,
                 storeBuy = m["storeBuy"].asList().mapNotNull { it.asStr() }.filter { Stores.byKey(it) != null }.distinct(),
+                storeOff = m["storeOff"].asList().mapNotNull { it.asStr() }.filter { Stores.byKey(it) != null }.distinct(),
                 storeSigninAt = (m["storeSigninAt"].asMap() ?: emptyMap()).mapNotNull { (k, v) -> v.asLong()?.takeIf { Stores.byKey(k) != null }?.let { k to it } }.toMap(),
                 supporterCode = (m["supporterCode"].asStr() ?: "").take(40),
                 dataTier = (m["dataTier"].asStr() ?: "normal").takeIf { it in DataBudget.TIERS } ?: "normal")

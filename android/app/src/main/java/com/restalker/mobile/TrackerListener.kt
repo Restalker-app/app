@@ -79,6 +79,9 @@ object Trackers {
         try { ctx.packageManager.getApplicationInfo(pkg, 0); pkg to name } catch (e: Exception) { null } }
     /** 1.1.21 (the owner, 2026-12-28: "I am still not clear on how to connect my discord"): apps that carry tracker alerts among other
      *  things - shown with their switch OFF when they are on this phone, and never read until you switch them on. */
+    /** 1.1.21: the trackers Restalker knows by name that are not on this phone. */
+    fun missing(here: List<String>): List<Pair<String, String>> = (com.restalker.mobile.core.TrackerApps.ALL + com.restalker.mobile.core.TrackerApps.OFFERED).distinctBy { it.first }.filter { it.first !in here }
+
     private fun offered(ctx: Context): List<Pair<String, String>> = com.restalker.mobile.core.TrackerApps.OFFERED.mapNotNull { (pkg, name) ->
         try { ctx.packageManager.getApplicationInfo(pkg, 0); pkg to name } catch (e: Exception) { null } }
     private val lastLook = HashMap<String, Long>()

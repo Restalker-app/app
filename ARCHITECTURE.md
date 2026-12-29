@@ -20,7 +20,7 @@ Each device works alone. Linking only adds: one shared product list, "who buys",
 | Line | Carries | How fast | Used for |
 |---|---|---|---|
 | Link channel (sealed, through the relay; ntfy as second road) | Products, caps, Buy on/off, who buys, purchases | Sent the moment something changes (measured 0.3 s); repeated at least every 30 min by the PC | The shared list and the roles |
-| Fast line (sealed, through the relay; ntfy as second road) | "Look now" (a device saw stock), the PC's checkout result, the shared lock | Under a second | Racing to the checkout, never two orders |
+| Fast line (sealed, through the relay; ntfy as second road) | "Look now" (a device saw stock), the PC's checkout result, what a device does with a store's shared cart | Under a second | Every device that buys checks out at once (v175 / 1.1.21: no lock, no waiting; one order per device) |
 | Open connection to the relay | Nothing by itself - that it is OPEN is the sign | Closing is known within seconds | "Is that device's program running right now?" |
 | Heartbeat to the relay | "I am here" | Every 15 min | Fallback when the open connection says nothing |
 | Crowd line (relay, anonymous) | "Product X seen at store S for $Y" (Amazon or another store), tracker alerts | Under a second | Everyone watching X looks at once - at that store |
@@ -101,7 +101,7 @@ and told once with the Remote Desktop button; it is never answered by the progra
 ## Buying
 
 - A device buys only what its OWN look at the store's page sees at or under ITS cap. A hint never buys.
-- One order per product: the lock is written before Place your order.
+- One order per product and device: the device's own lock is written before Place your order. Who buys is one switch per device, kept as the same small list on every device (the higher change number wins; phonelink.py who_merge, core/Link.kt whoMerge).
 - A robot check, a code, a puzzle is never answered.
 - Other users: at most 3 purchases per product. Best Buy: never pickup.
 - Phone at another store (1.1.11): only at a store its user switched on on that device (none by default); never while a linked PC

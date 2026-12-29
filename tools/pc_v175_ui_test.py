@@ -24,7 +24,8 @@ class M:                                       # the alert browser's state, as t
     st = {"connected": True, "trackers": {"trackalacker": {"checked_at": now, "permission": "granted", "tab_open": True, "alerts_seen": 0}, "hotstock": {"checked_at": now, "permission": "default", "alerts_seen": 0}}, "recent": [], "events": 0, "setup_open": False}
     asked = []
     def snapshot(self): return json.loads(json.dumps(self.st))
-    def request(self, a, **k): self.asked.append(a)
+    kw = []
+    def request(self, a, **k): self.asked.append(a); self.kw.append(k)
     def __getattr__(self, n): return lambda *a, **k: None
 real = push_listener.manager; push_listener.manager = lambda *a, **k: M()
 app.STATUS["trackers"]["trackalacker_page"] = {"ok": True, "checked_at": now + 600}
@@ -51,7 +52,26 @@ with sync_playwright() as pw:
     say("7 Trackers: no Discord server set-up, no bot, no webhook", not any(w in tx.lower() for w in ("webhook", "bot", "set up discord", "developer")), tx[:600])
     say("8 Trackers: a tracker read from its public page says so in green words, a sign-in is optional", "Reading its public page" in tx and "optional" in tx, tx[:500])
     pg.click("text=Discord alerts from other trackers"); pg.wait_for_timeout(300); say("9 how other trackers' Discord alerts get in: two steps, on the phone", "Trackers on this phone" in pg.inner_text("#discordBox") and pg.locator("#discordBox li").count() == 2); shot("trackers_discord.png")
-    say("10 the whole page is short", len(tx) < 1100, len(tx))
+    say("10 the whole page is short", len(tx) < 1300, len(tx))
+    names = pg.evaluate("[...document.querySelectorAll('.rkt tr td:nth-child(2) .trk-open, .rkt tr td:nth-child(2) .nm')].map(e => e.innerText)")
+    say("10b every tracker has its row, on or off (Restockd and Discord too)", all(any(w in n for n in names) for w in ("TrackaLacker (your", "HotStock (your", "Discord (your servers)", "Restockd", "NowInStock")), names)
+    pg.click("a.trk-open:has-text('HotStock (your account)')"); pg.wait_for_timeout(600)
+    say("10c a tracker's name opens it, in the browser that holds its sign-in", M.asked[-1] == "setup" and M.kw[-1] == {"urls": ["https://www.hotstock.io/settings"], "open": "HotStock"}, (M.asked[-1], M.kw[-1])); shot("trackers_open.png")
+    say("10d ... and so does its status ('signed in'), also for TrackaLacker", "Signed in, listening" in pg.evaluate("(() => { const k = pushGood; window.pushGood = () => true; const h = describePush({connected: true}, {}, null).html; window.pushGood = k; return h; })()") and pg.locator("#pushstatus-trackalacker a.trk-open").count() == 1); pg.click("#pushstatus-trackalacker a.trk-open"); pg.wait_for_timeout(600)
+    say("10e ... TrackaLacker opens on its own list of alerts", M.kw[-1].get("urls") == ["https://www.trackalacker.com/products/followed"], M.kw[-1])
+    pg.click("a.trk-open:has-text('Discord (your servers)')"); pg.wait_for_timeout(600); say("10f ... also while its switch is off", M.kw[-1].get("open") == "Discord", M.kw[-1])
+    say("10g a public page opens in a tab of its own", pg.get_attribute("a.trk-open:has-text('NowInStock')", "href").startswith("https://www.nowinstock.net") and pg.get_attribute("a.trk-open:has-text('NowInStock')", "target") == "_blank")
+    M.st["setup_open"] = True; M.st["setup_for"] = "HotStock"; pg.wait_for_timeout(2500); say("10h the line above says which one is open", "HotStock is open in its own window" in pg.inner_text("#pushBanner") and "Done" in pg.inner_text("#pushBanner"), pg.inner_text("#pushBanner")); M.st["setup_open"] = False; M.st["setup_for"] = "" 
+    # who buys: one switch per device and three quick choices, this PC's too
+    import phonelink
+    en = {"v": True}; amazon_buy.enabled = lambda: en["v"]; amazon_buy.set_enabled = lambda v, *a, **k: en.update(v=bool(v))
+    phonelink.new_link(); ls = phonelink.load(); ls["pubAt"] = now
+    for d, nm in (("p-1", "Galaxy phone"), ("p-2", "Tablet")): ls.setdefault("phones", {})[d] = {"at": time.time(), "nm": nm, "bm": "both", "amz": True, "av": 58, "vn": "1.1.21", "fo": True}
+    phonelink.save(ls); pg.goto(U + "/", wait_until="domcontentloaded"); pg.wait_for_timeout(2500); pg.click("#linkBtn"); pg.wait_for_timeout(1500); tx2 = pg.inner_text("#linkBox"); shot("who.png")
+    say("10i Phone: who buys, three quick choices, a switch for this PC and every device", all(w in tx2 for w in ("All devices", "Phones only", "PC only", "Galaxy phone", "Tablet")) and "ordered once" not in tx2, tx2[:900])
+    pg.click("#linkBox >> text=Phones only"); pg.wait_for_timeout(1500); w = phonelink.load()["wb"]
+    say("10j 'Phones only': this PC's buying goes off, the phones stay on", not en["v"] and all(w[d][0] == 1 for d in ("p-1", "p-2") if d in w), (en, w)); pg.click("#linkBox >> text=All devices"); pg.wait_for_timeout(1200); say("10k 'All devices': on again", en["v"])
+    phonelink.unlink()
     pg.goto(U + "/browsers", wait_until="domcontentloaded"); pg.wait_for_timeout(3500); tx = pg.inner_text("#pagebody"); shot("browsers.png")
     row = [x for x in tx.split("\n") if "racker alerts" in x]
     say("11 Browsers: tracker alerts 'listening', no greyed switch", "listening" in tx and pg.evaluate("[...document.querySelectorAll('#pagebody tr')].filter(r => /Tracker alerts/.test(r.innerText)).every(r => !r.querySelector('input'))"), row)

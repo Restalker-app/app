@@ -1143,6 +1143,60 @@ class ScreenTests {
         s.setSettings { it.copy(hoursOn = false, hoursFrom = 22 * 60, hoursTo = 7 * 60) }
     }
 
+    /** 1.1.21 (the owner, 2026-12-28): who buys - three quick choices and one switch per device, the PC's too, set from this phone; the
+     *  tracker rows are always there and a tracker's name opens it. The PC is a stand-in on the real message channel. */
+    @Test fun t68_who_buys_from_this_phone_and_trackers_that_open() {
+        if (DeskLink.get().linked()) DeskLink.get().unlink()
+        val code = com.restalker.mobile.core.LinkCrypto.make(); val (ch, sec1) = com.restalker.mobile.core.LinkCrypto.parse(code)!!
+        assertEquals(null, DeskLink.get().connect(code)); RkApp.store().setSettings { it.copy(buyMode = "both", buyModeAt = System.currentTimeMillis()) }
+        fun desk(amz: Boolean, wb: Map<String, Any?>? = null) {
+            val o = linkedMapOf<String, Any?>("v" to 1, "d" to "d-test", "r" to "desktop", "at" to System.currentTimeMillis() / 1000.0, "amz" to amz, "hand" to !amz, "items" to emptyList<Any>())
+            if (wb != null) o["wb"] = wb
+            val c = java.net.URL("https://ntfy.sh/$ch").openConnection() as java.net.HttpURLConnection
+            c.requestMethod = "POST"; c.doOutput = true; c.setRequestProperty("User-Agent", "Restalker-CI")
+            c.outputStream.use { it.write(com.restalker.mobile.core.LinkCrypto.seal(sec1, com.restalker.mobile.core.MiniJson.write(o)).toByteArray()) }
+            assertTrue("posted", c.responseCode in 200..299); c.disconnect()
+        }
+        fun sent(): List<Map<String, Any?>> = java.net.URL("https://ntfy.sh/$ch/json?poll=1&since=all").readText().lines().mapNotNull { com.restalker.mobile.core.MiniJson.obj(it) }
+            .mapNotNull { com.restalker.mobile.core.LinkCrypto.unseal(sec1, it["message"] as? String) }.mapNotNull { com.restalker.mobile.core.MiniJson.obj(it) }.filter { it["r"] == "phone" }
+        desk(true)
+        var ok = false; for (i in 0 until 20) { DeskLink.get().cycle(); if (DeskLink.get().desktopBuys()) { ok = true; break }; Thread.sleep(3_000) }
+        assertTrue("the PC's word arrived", ok)
+        RkApp.changed(); compose.onNodeWithTag("tab3").performClick(); compose.waitForIdle(); sec("devices")
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("who-line", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("who-line", useUnmergedTree = true).performScrollTo().assertTextEquals("All your devices, at the same moment.")
+        Thread.sleep(300); shot("t68_who_all")
+        // the PC's own switch, pressed here: it goes to the PC
+        compose.onNodeWithTag("bm-desktop-pc").performScrollTo().performClick()
+        compose.waitUntil(15_000) { DeskLink.get().switchOf("d-test") == false }
+        compose.waitUntil(15_000) { compose.onAllNodesWithText("This device", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        Thread.sleep(2_500)
+        assertTrue("the PC is told", sent().any { m -> ((m["wb"] as? Map<*, *>)?.get("d-test") as? List<*>)?.let { (it[0] as Number).toInt() == 0 } == true })
+        assertTrue("this device still buys", RkApp.store().settings().buyMode == "both")
+        // only the PC, then nobody: said in words, and nothing takes over from a PC whose buying is off
+        compose.onNodeWithTag("who-pc").performScrollTo().performClick()
+        compose.waitUntil(15_000) { RkApp.store().settings().buyMode == "pc" && DeskLink.get().switchOf("d-test") == true }
+        compose.waitUntil(15_000) { compose.onAllNodesWithTag("fo-me").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("bm-desktop-pc").performScrollTo().performClick()
+        compose.waitUntil(15_000) { compose.onAllNodesWithText("Nobody buys. Your devices only watch.", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        assertEquals("nobody takes over", "watch", DeskLink.role())
+        Thread.sleep(300); shot("t68_who_nobody")
+        compose.onNodeWithTag("who-all").performScrollTo().performClick()
+        compose.waitUntil(15_000) { RkApp.store().settings().buyMode == "both" && DeskLink.get().switchOf("d-test") == true }
+        // the PC changes this phone's switch: taken
+        Thread.sleep(1_500)
+        desk(true, mapOf(DeskLink.get().goTarget()!!.third to listOf(0, 900, "d-test")))
+        ok = false; for (i in 0 until 20) { DeskLink.get().cycle(); if (RkApp.store().settings().buyMode == "pc") { ok = true; break }; Thread.sleep(3_000) }
+        assertTrue("set from the PC", ok)
+        DeskLink.get().unlink(); RkApp.store().setSettings { it.copy(buyMode = "both") }
+        // the trackers: a row for each, on this phone or not - and its name opens it
+        sec("about"); compose.waitForIdle()
+        for (p in listOf("com.trackalacker.app", "com.pricklyfish.hotstock", "com.discord")) compose.onNodeWithTag("tracker-get-$p").performScrollTo().assertIsDisplayed()
+        Thread.sleep(300); shot("t68_trackers")
+        assertTrue("an installed app opens", com.restalker.mobile.ui.openTracker(ctx, "com.android.settings", true))
+        Thread.sleep(2_000); shot("t68_opened"); androidx.test.uiautomator.UiDevice.getInstance(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()).pressBack()
+    }
+
     /** 1.0.4 (owner, notes 2, 5, 6 and 10): not linked - how to get the PC program, with a link to send yourself; linked - a PC and a
      *  tablet the relay heard show as running although nothing came over the link channel, and a used-up message limit is said in words;
      *  the watching notice has its own row with the way to switch it off for good; the report words name no one. */

@@ -13,7 +13,17 @@ package com.restalker.mobile.core
  *  security code (a store that asks for it gets you, not the app); it does not wait at a sign-in (it stops and tells you); and when
  *  Place order was pressed and no answer came back, the order counts as "may have been placed" (never as "not placed").
  *  Pure: CoreTests. */
-class StoreRun(private val page: Page, private val clock: Clock, private val s: Stores.S, private val step: (String) -> Unit = {}) {
+/** Your devices share ONE cart at a store: what they tell each other. Never a wait of a fixed length. */
+interface Coop {
+    /** asked the moment this device is ready to add: true = add it now; false = one of yours has just put it in - go to the cart */
+    fun add(): Boolean = true
+    fun added() {}                       // the store said yes: it is in the cart
+    fun notThere() {}                    // the cart was opened and it is not in it (somebody's order took it, or the news was wrong)
+    fun othersInCart(): Boolean = false  // another of yours is still checking out there: nothing is taken out of the cart
+    fun maxPieces(): Int = 1             // so many pieces are fine (= your devices that buy)
+    fun soldHere(): Boolean = false      // one of yours has ordered from this cart
+}
+class StoreRun(private val page: Page, private val clock: Clock, private val s: Stores.S, private val coop: Coop? = null, private val step: (String) -> Unit = {}) {
     class Job(val url: String, val cap: Double, val name: String,
               /** Why the page's product name is not this product ("" = it is) - the engine's check (Stores / the product's kind and set). */
               val identity: (title: String, sku: String?) -> String,
@@ -27,6 +37,7 @@ class StoreRun(private val page: Page, private val clock: Clock, private val s: 
               val skipBuyNow: Boolean = false)
     /** 1.1.18: what Buy now did in this run: true = it opened the checkout, false = it was pressed and led nowhere, null = not pressed. */
     @Volatile var buyNowLed: Boolean? = null
+    @Volatile var pieces = 1
 
     /** kind: bought | unclear | failed (the store said the order was not placed) | check | signin | needyou | soldout | overcap |
      *  identity | cart | page | other | cancelled. submitted = Place order was pressed (or may have been). */
@@ -131,13 +142,15 @@ class StoreRun(private val page: Page, private val clock: Clock, private val s: 
             val reqNum = (listOfNotNull(want["sku"]?.toString()) + job.skuAlt).firstOrNull { Regex("[0-9]{5,9}").matches(it) }
             val reqFirst = s.key == "bestbuy" && reqNum != null && job.knownPrice != null && job.knownPrice <= cap + 0.001
             var info: Map<String, Any?> = emptyMap()
-            if (!reqFirst) {
+            val shadow = coop != null && !coop.add()
+            if (shadow) step("another of your devices has put it in the cart - going to the cart")
+            if (!reqFirst && !shadow) {
             step("opening the product page")
             if (!page.open(job.url, 25_000)) throw Stop("page", "the product page did not open")
             info = ask(mapOf("bb" to "pdp", "want" to want, "ship" to true, "wait" to 10_000), 25)
             // 1.1.15: a page the browser could not LOAD ("Webpage not available" - Best Buy cuts about every second connection) is not
             // the store's answer: it is opened again at once, twice at most (the PC's driver does the same)
-            for (i in 0 until (if (reqFirst) 0 else 2)) {
+            for (i in 0 until (if (reqFirst || shadow) 0 else 2)) {
                 if (info["ok"] == true || truthy(info["check"])) break
                 if (!Regex("Webpage not available|chrome-error", RegexOption.IGNORE_CASE).containsMatchIn(try { page.facts() } catch (e: Exception) { "" })) break
                 step("the page did not load (the connection was cut) - opening it again")
@@ -152,7 +165,9 @@ class StoreRun(private val page: Page, private val clock: Clock, private val s: 
             // number, and only when Best Buy's quick check gave a price at or under the cap. Everything after it is the same
             // checkout: the cart must show this product (its number AND its name), once, at or under the cap.
             var byRequest = false
-            if (info["ok"] != true && !truthy(info["check"]) && s.key == "bestbuy") {
+            var skipAdd = shadow
+            if (shadow) want["tokens"] = Regex("[a-z0-9]{3,}").findAll(job.name.lowercase()).map { it.value }.filter { it !in NOISE }.distinct().take(4).toList()
+            if (!shadow && info["ok"] != true && !truthy(info["check"]) && s.key == "bestbuy") {
                 val num = (listOfNotNull(want["sku"]?.toString()) + job.skuAlt).firstOrNull { Regex("[0-9]{5,9}").matches(it) }
                 val kp = job.knownPrice
                 if (num != null && kp != null && kp <= cap + 0.001) {
@@ -170,7 +185,7 @@ class StoreRun(private val page: Page, private val clock: Clock, private val s: 
                         val msg = Regex("\"message\"\\s*:\\s*\"([^\"]{0,140})").find(r.second)?.groupValues?.get(1) ?: "it answered ${r.first}"
                         throw Stop(if (Regex("unavailable|not sellable|sold out|out of stock", RegexOption.IGNORE_CASE).containsMatchIn(r.second)) "soldout" else "page", "Best Buy did not add it: $msg")
                     }
-                    byRequest = true; addPressed = true
+                    byRequest = true; addPressed = true; coop?.added()
                     want["sku"] = num
                     want["tokens"] = Regex("[a-z0-9]{3,}").findAll(job.name.lowercase().replace(Regex("[\u2122\u00ae\u00a9]"), "")).map { it.value }.filter { it !in NOISE }.distinct().take(4).toList()
                     // 1.1.18: what Best Buy itself says it put into the cart (its answer names the product number, how many, the
@@ -189,7 +204,7 @@ class StoreRun(private val page: Page, private val clock: Clock, private val s: 
                     }
                 }
             }
-            if (!byRequest) {
+            if (!byRequest && !shadow) {
                 check(info)
                 if (info["ok"] != true) throw Stop("page", "product page: " + (info["error"].asStr() ?: "unreadable"))
                 val title = (info["title"].asStr() ?: "").trim()
@@ -216,9 +231,10 @@ class StoreRun(private val page: Page, private val clock: Clock, private val s: 
                 if (!truthy(info["inStock"]) && !truthy(info["inCart"])) throw Stop("soldout", "no Add to cart button (" + (info["button"].asStr() ?: "none") + ")")
             }
             // 2) the cart
+            if (!skipAdd && !byRequest && coop != null && !coop.add()) { skipAdd = true; step("another of your devices has put it in the cart meanwhile - not added again") }
             cartMine = true
             var viaBuyNow = false
-            if (!byRequest && truthy(info["buyNow"]) && s.key != "target" && !job.skipBuyNow) {            // (Target's Buy now is a pop-up, not a way to the checkout)
+            if (!byRequest && !skipAdd && truthy(info["buyNow"]) && s.key != "target" && !job.skipBuyNow) {            // (Target's Buy now is a pop-up, not a way to the checkout)
                 step("pressing Buy now (straight to the checkout)")
                 val bn = press(mapOf("bb" to "buynow"), 8)
                 check(bn)
@@ -239,7 +255,7 @@ class StoreRun(private val page: Page, private val clock: Clock, private val s: 
                 val inCartNow = !byRequest && truthy(info["inCart"]) && !truthy(info["inStock"])
                 if (inCartNow) wasThere = true
                 if (byRequest || !s.onCart(url())) {
-                    if (!inCartNow && !byRequest) {
+                    if (!inCartNow && !byRequest && !skipAdd) {
                         addPressed = true
                         step("pressing Add to Cart")
                         // 1.1.14 (the owner's phone, 2026-12-03: GameStop's Add to Cart was waited for 90 s, twice): the long wait is for
@@ -247,9 +263,10 @@ class StoreRun(private val page: Page, private val clock: Clock, private val s: 
                         val queue = s.key == "target" || s.key == "walmart"
                         val a = press(mapOf("bb" to "add", "maxQueueMs" to (if (queue) 60_000 else 0)), if (queue) 90 else 20)
                         check(a)
-                        if (truthy(a["soldOut"])) throw Stop("soldout", "sold out while adding to the cart")
-                        if (a["ok"] != true && a["lost"] != true && !Regex("did not answer|in time|no confirmation").containsMatchIn(a["error"].asStr() ?: ""))
+                        if (truthy(a["soldOut"]) && coop?.othersInCart() != true) throw Stop("soldout", "sold out while adding to the cart")
+                        if (a["ok"] != true && a["lost"] != true && !Regex("did not answer|in time|no confirmation").containsMatchIn(a["error"].asStr() ?: "") && coop == null)
                             throw Stop("page", "Add to Cart: " + (a["error"].asStr() ?: "no confirmation"))
+                        if (a["ok"] == true) coop?.added()
                         clock.sleep(500)
                     }
                     step("cart")
@@ -297,6 +314,7 @@ class StoreRun(private val page: Page, private val clock: Clock, private val s: 
                 }
                 val count = c["count"].asLong() ?: 0L
                 step("cart read ($count item(s))")
+                if (tgt == null && coop != null && lines(c).isEmpty()) { coop.notThere(); if (coop.soldHere()) throw Stop("other", "one of your devices has ordered it from this cart") }
                 if (tgt == null) {
                     // 1.1.14: with what WAS there, so the report shows why it did not count as this product (its name / number as the
                     // cart shows it, against what was looked for)
@@ -316,15 +334,17 @@ class StoreRun(private val page: Page, private val clock: Clock, private val s: 
                 var t: Map<String, Any?> = tgt
                 // (more than one of it right after ONE press: it was in the cart before - unless an earlier checkout of this app left it)
                 if (truthy(t["qty"]) && (t["qty"].asLong() ?: 1L) > 1L && !isLeft(t, job.left)) wasThere = true
+                val most = coop?.maxPieces()?.toLong() ?: 1L
                 for (i in 0 until 3) {
-                    if (!truthy(t["qty"]) || t["qty"].asLong() == 1L) break
+                    if (!truthy(t["qty"]) || (t["qty"].asLong() ?: 1L) <= most) break
                     press(mapOf("bb" to "qty1", "want" to want), 12)
                     clock.sleep(1_500)
                     c = ask(mapOf("bb" to "cart", "want" to want), 10)
                     t = c["target"].asMap() ?: emptyMap()
                 }
-                if (truthy(t["qty"]) && t["qty"].asLong() != 1L) throw Stop("cart", "the quantity in the cart is not 1")
-                t["price"].asDouble()?.let { if (it > cap + 0.001) throw Stop("overcap", "the cart price \$${money(it)} is over the cap \$${money(cap)}") }
+                if (truthy(t["qty"]) && (t["qty"].asLong() ?: 1L) > most) throw Stop("cart", "the quantity in the cart is not 1")
+                val pcs = (t["qty"].asLong() ?: 1L).coerceAtLeast(1L)
+                t["price"].asDouble()?.let { if (it / pcs > cap + 0.001) throw Stop("overcap", "the cart price \$${money(it)} is over the cap \$${money(cap)}") }
                 val sh = press(mapOf("bb" to "ship", "want" to want, "allowPickup" to false), 10)
                 if (sh["ok"] != true) throw Stop("cart", sh["error"].asStr() ?: "could not choose shipping")
                 step("going to the checkout")
@@ -376,17 +396,27 @@ class StoreRun(private val page: Page, private val clock: Clock, private val s: 
             val problems = k["problems"].asList().mapNotNull { it?.toString() }.filter { it.isNotBlank() }
             if (problems.isNotEmpty()) throw Stop("needyou", problems.joinToString("; "))
             if (!truthy(k["identity"])) throw Stop("identity", "the checkout page does not show this product")
-            if (!truthy(k["qtyOne"])) throw Stop("cart", "the checkout does not show exactly one item")
-            val b = base ?: throw Stop("page", "the item price is not readable on the checkout page")
+            // the pieces the checkout itself shows; the price of ONE piece is what is held against the cap
+            val shownQty = (k["qtys"].asList().mapNotNull { it.asLong() } + listOfNotNull(k["itemsN"].asLong())).maxOrNull()
+            val n = if (truthy(k["qtyOne"])) 1L else shownQty ?: 0L
+            if (n < 1L || n > (coop?.maxPieces() ?: 1)) throw Stop("cart", "the checkout does not show exactly one item")
+            if (n > 1) step("$n pieces are in this order (your devices added one each)")
+            // (a store shows the items' own sum or the price of ONE piece; the order's total tells which: it is at least pieces x base only
+            //  when base is one piece's price. Several pieces and no total: base counts as one piece's price)
+            val b0 = base ?: throw Stop("page", "the item price is not readable on the checkout page")
+            val sum = if (n > 1 && (total == null || total >= b0 * n - 0.011)) b0 * n else b0
+            if (n > 1 && (total == null || total > (cap * n + SHIP_MAX) * (1 + TAX_SHARE) + FEES_MAX))
+                throw Stop("needyou", "the total for $n pieces cannot be checked against your cap")
+            val b = sum / n; pieces = n.toInt()
             if (b > cap + 0.001) throw Stop("overcap", "checkout item price \$${money(b)} is over the cap \$${money(cap)}")
             // 1.1.15 (the review of 2026-12-04, APP-05): an amount the page does not show is NOT zero. What is paid is the order's
             // TOTAL: it must fit the item price plus the most shipping, tax and fees that are allowed - and when the page shows
             // no total, tax and shipping must both be there to be checked one by one. Otherwise you are asked.
-            if (total != null && total > (b + SHIP_MAX) * (1 + TAX_SHARE) + FEES_MAX + 0.01)
+            if (total != null && total > (sum + SHIP_MAX) * (1 + TAX_SHARE) + FEES_MAX + 0.01)
                 throw Stop("needyou", "the order total \$${money(total)} is more than the item (\$${money(b)}) with the most shipping, tax and fees allowed")
             if (total == null && (tax == null || ship == null))
                 throw Stop("needyou", "the checkout shows no order total and no " + (if (tax == null) "tax" else "shipping") + " amount - what would be paid cannot be checked")
-            if (tax != null && tax > (b + (ship ?: 0.0)) * TAX_SHARE + 0.01) throw Stop("needyou", "tax \$${money(tax)} is more than ${(TAX_SHARE * 100).toInt()} % of item + shipping")
+            if (tax != null && tax > (sum + (ship ?: 0.0)) * TAX_SHARE + 0.01) throw Stop("needyou", "tax \$${money(tax)} is more than ${(TAX_SHARE * 100).toInt()} % of item + shipping")
             if (extra != null && extra > FEES_MAX) throw Stop("needyou", "extra fees (\$${money(extra)})")
             if ((ship ?: 0.0) > SHIP_MAX) throw Stop("needyou", "shipping \$${money(ship ?: 0.0)} is over \$${SHIP_MAX.toInt()}")
             if (truthy(k["cvv"]) && !truthy(k["cvvFilled"]))
@@ -422,7 +452,7 @@ class StoreRun(private val page: Page, private val clock: Clock, private val s: 
             // e) ONLY what this checkout added: the product's own line (unless it was in the cart before), and the one line that
             // stood alone in the cart right after our own Add to cart. Nothing else is ever taken out.
             if (cartMine && !submitted && st.kind != "unclear" && st.kind != "cancelled" && (addPressed || !wasThere)) try {
-                var mayTouch = st.kind !in KEEP_CART
+                var mayTouch = st.kind !in KEEP_CART && coop?.othersInCart() != true
                 val sole = soleOther
                 fun ours(c: Map<String, Any?>): List<Map<String, Any?>> = lines(c).filter { l -> (l["mine"] == true && !wasThere) || (sole != null && lineKey(l) == sole && lines(c).size == 1) }
                 var last: List<Map<String, Any?>>? = null

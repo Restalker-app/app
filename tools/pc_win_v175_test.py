@@ -66,6 +66,22 @@ ok("2 the sign-in window, pressed at the start, comes and STAYS while the watchi
 front0 = bool(FRONT); subprocess.Popen(["notepad.exe"]); time.sleep(3)
 call(B + "/push/show", True, 20); ok("3 it stands in front at the start, and again when Show window is pressed", front0 and wait(lambda: (lambda o: o.index(True) < o.index(None) if True in o and None in o else False)(order()), 15), (front0, order()))
 call(B + "/push/probe", True, 20); ok("4 Done closes it", wait(lambda: not [w for w in wins() if w[2]], 40)); ok("5 and the listening takes over", wait(lambda: ((st() or {}).get("push") or {}).get("connected"), 150))
+# a tracker's own link ("an easy route to open the trackers"): its page in the window that holds the sign-in; a second tracker joins it as a
+# tab; closing the window with its X brings the listening back by itself
+sw = lambda: [w for w in wins() if w[2]]
+r = call(B + "/push/open?t=hotstock", True, 20); a = wait(lambda: [w for w in sw() if "stock" in w[1].lower()], 45)
+ok("5b a tracker's name pressed: HotStock opens in its own window", r and r.get("ok") and a, (r, sw(), ((st() or {}).get("push") or {}).get("setup_for")))
+r = call(B + "/push/open?t=trackalacker", True, 20); b = wait(lambda: [w for w in sw() if "lacker" in w[1].lower() or "moment" in w[1].lower() or "attention" in w[1].lower()], 45)
+ok("5c a second one joins the same window", r and r.get("ok") and b and len(sw()) == 1, sw())
+def shut():
+    def cb(h, _):
+        pid = wintypes.DWORD(0); u.GetWindowThreadProcessId(h, ctypes.byref(pid))
+        try: c = " ".join(psutil.Process(pid.value).cmdline())
+        except Exception: c = ""
+        if u.IsWindowVisible(h) and "alerts-setup" in c: u.PostMessageW(h, 0x0010, 0, 0)
+        return True
+    u.EnumWindows(ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)(cb), 0)
+shut(); ok("5d the window closed with its X: gone, and the alerts are heard again by themselves", wait(lambda: not sw(), 30) and wait(lambda: ((st() or {}).get("push") or {}).get("connected") and not ((st() or {}).get("push") or {}).get("setup_open"), 150))
 own = keeper.own_windows
 ok("6 Restalker's page stands in a window of its own", wait(own, 60), (own(), wins()))
 for i in range(3):

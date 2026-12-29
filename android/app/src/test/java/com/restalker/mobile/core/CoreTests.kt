@@ -12,7 +12,7 @@ object CoreTests {
         data class Item(var stock: Boolean, var price: Double, var title: String, var captcha: Boolean = false, var wrongPage: Boolean = false)
         val items = HashMap<String, Item>()
         val orders = ArrayList<Pair<String, String>>()      // order number -> ASIN
-        var url = ""; var places = 0; var placeFail = 0; var noConfirm = false; var signinOrders = false; var silent = false; var signinCheckout = false; var loadFails = false
+        var url = ""; var places = 0; var placeFail = 0; var failWords = "Amazon says the product is unavailable"; var noConfirm = false; var signinOrders = false; var silent = false; var signinCheckout = false; var loadFails = false
         var gotoCount = 0; var begins = 0; var pictureUrl: String? = null
         // 1.1.5: who sells the offer in the buy box (Amazon's seller number, name), and the sellers Amazon's checkout refuses with "purchase limit"
         var seller: Pair<String, String> = "ATVPDKIKX0DER" to "Amazon.com"; val refused = HashSet<String>(); var eligibleAsks = 0
@@ -143,7 +143,7 @@ object CoreTests {
                     lockSeenAtReply = store?.products()?.firstOrNull { it.asin == a }?.attempted
                     if (!ok) { push(mapOf("type" to "FLOW_BLOCKED", "reason" to "Purchase latch was not confirmed")); return mapOf("ok" to true) }
                     places++
-                    if (placeFail > 0) { placeFail--; push(mapOf("type" to "DEFINITE_SUBMISSION_FAILURE", "reason" to "Amazon says the product is unavailable")); return mapOf("ok" to true) }
+                    if (placeFail > 0) { placeFail--; push(mapOf("type" to "DEFINITE_SUBMISSION_FAILURE", "reason" to failWords)); return mapOf("ok" to true) }
                     val o = "111-${1000000 + orders.size}-${2000000 + places}"; orders.add(o to a)
                     if (noConfirm) push(mapOf("type" to "SUBMISSION_UNCLEAR", "price" to items[a]!!.price))
                     else push(mapOf("type" to "PURCHASE_SUCCESS", "price" to items[a]!!.price, "orderNumber" to o))
@@ -173,6 +173,9 @@ object CoreTests {
         var taxRate = 0.08; var shipping: Double? = 0.0; var fees: Double? = null; var cvv = false; var pickup = false; var pickupStuck = false
         var problems: List<String> = emptyList(); var totalOff = 0.0; var identityAtCheckout = true; var qtyAtCheckout: Int? = null
         var placeRefused: String? = null                            // the store says the order was NOT placed
+        // 1.1.21: your devices share this cart - a second piece joins the line; the checkout shows the items' sum, or ([onePrice]) one piece's price
+        var joins = false; var onePrice = false; var lastPieces = 0; var coPrice: Double? = null
+        fun other(n: Int = 1) { joins = true; val it = items.values.first(); cart.add(mutableMapOf("title" to it.title, "sku" to it.sku, "qty" to n, "price" to (it.price ?: 0.0) * n)) }
         var noConfirm = false                                       // Place order pressed, then nothing
         var placeLost = false                                       // the press gets no answer (the page moved on)
         var placeMissing = false                                    // the Place order button is greyed out: nothing is pressed
@@ -224,6 +227,7 @@ object CoreTests {
                     val it = item(u) ?: return mapOf("ok" to false, "error" to "no Add to cart button")
                     if (!it.stock) return mapOf("ok" to false, "soldOut" to true)
                     adds++
+                    if (joins) cart.firstOrNull { l -> l["sku"] == it.sku }?.let { l -> val q = (l["qty"] as Int) + 1; l["qty"] = q; l["price"] = (it.price ?: 0.0) * q; return mapOf("ok" to true) }
                     cart.add(mutableMapOf("title" to (cartTitle ?: it.title), "sku" to (cartSku ?: it.sku), "qty" to addQty, "price" to (cartPrice ?: it.price)))
                     return mapOf("ok" to true)
                 }
@@ -246,20 +250,21 @@ object CoreTests {
                 "checkout" -> {
                     if (chk != null) return mapOf("ok" to true, "check" to chk)
                     val l = cart.firstOrNull { mine(it) }
-                    val base = l?.get("price").asDouble(); val ship = shipping
+                    val pcs = if (joins) (l?.get("qty") as? Int ?: 1) else 1
+                    val sum = if (joins) coPrice?.let { it * pcs } ?: l?.get("price").asDouble() else l?.get("price").asDouble(); val base = if (onePrice && sum != null) sum / pcs else sum; val ship = shipping
                     if (noTotals) return mapOf("ok" to true, "page" to "checkout", "identity" to (l != null), "qtyOne" to true, "pickup" to false, "base" to base, "tax" to null, "shipping" to null,
                         "total" to null, "placeAmount" to null, "fees" to null, "cvv" to false, "cvvFilled" to false, "place" to true, "problems" to emptyList<String>(), "check" to null)
-                    val tax = base?.let { Math.round((it + (ship ?: 0.0)) * taxRate * 100) / 100.0 }
-                    val total = base?.let { Math.round((it + (tax ?: 0.0) + (ship ?: 0.0) + (fees ?: 0.0)) * 100) / 100.0 }
+                    val tax = sum?.let { Math.round((it + (ship ?: 0.0)) * taxRate * 100) / 100.0 }
+                    val total = sum?.let { Math.round((it + (tax ?: 0.0) + (ship ?: 0.0) + (fees ?: 0.0)) * 100) / 100.0 }
                     return mapOf("ok" to true, "page" to "checkout", "identity" to (l != null && identityAtCheckout),
-                        "qtyOne" to ((qtyAtCheckout ?: (l?.get("qty") as? Int ?: 1)) == 1 && cart.size == 1), "pickup" to pickup, "base" to base, "tax" to tax, "shipping" to ship,
+                        "qtyOne" to ((qtyAtCheckout ?: (l?.get("qty") as? Int ?: 1)) == 1 && cart.size == 1), "itemsN" to (if (joins) pcs.toLong() else null), "pickup" to pickup, "base" to base, "tax" to tax, "shipping" to ship,
                         "total" to total, "placeAmount" to total?.let { it + totalOff }, "fees" to fees, "cvv" to cvv, "cvvFilled" to false, "place" to !noPlaceButton,
                         "problems" to problems, "check" to null)
                 }
                 "cvv", "cvvsubmit" -> { cvvTyped++; return mapOf("ok" to true) }
                 "place" -> {
                     if (placeMissing) return mapOf("ok" to false, "error" to "the Place Your Order button is missing or greyed out")
-                    places++
+                    places++; lastPieces = (cart.firstOrNull { mine(it) }?.get("qty") as? Int) ?: 0
                     lockAtPlace = store?.products()?.firstOrNull { it.asin == asinAtPlace }?.attempted
                     if (placeRefused == null && !noConfirm) { orders.add("ORD-${1000 + orders.size}"); cart.clear(); pg.url = st.origin + "/co-thankyou" }
                     else if (noConfirm) { orders.add("ORD-${1000 + orders.size}"); cart.clear() }      // (ordered, but the page never says so)
@@ -291,12 +296,20 @@ object CoreTests {
     class Dual(mode: String = "solo", val renewOk: Boolean = true) {
         val w = World(); val pub = FakeAmazon(w.clock).also { it.store = w.store; it.peekOn = true }
         var renews = 0; var onRenew: () -> Unit = {}
-        val e = Engine(w.store, w.amz, w.said, w.clock, { "wifi" }, { false }, { false }, { mode }, { null }, battery = { 80 to true }, rxBytes = { w.amz.rx + pub.rx },
+        val e = Engine(w.store, w.amz, w.said, w.clock, { "wifi" }, { false }, { false }, { mode }, battery = { 80 to true }, rxBytes = { w.amz.rx + pub.rx },
             peekPageIn = pub, watchPageIn = pub, storePageIn = pub, storeBuyPageIn = w.amz, renewWatch = { if (renewOk) { renews++; onRenew(); true } else false })
         init { e.budgetOn = false; e.signChecksOn = false; w.amz.peekOn = true }
         fun add(asin: String, cap: Double, buy: Boolean, stock: Boolean = false, price: Double = 99.99) { w.add(asin, cap, buy, stock, price); pub.items[asin] = FakeAmazon.Item(stock, price, w.amz.items[asin]!!.title) }
         fun run(ms: Long) { val end = w.clock.t + ms; var g = 0; while (w.clock.t < end && g++ < 200_000) e.step() }
         fun logs(what: String) = w.store.log().count { it.contains(what) }
+    }
+
+    fun hub(): Pair<LinkNet, ArrayList<String>> {
+        val posts = ArrayList<String>()
+        return object : LinkNet {
+            override fun post(url: String, body: String, asFile: Boolean): Int { posts.add(body); return 200 }
+            override fun get(url: String): String = posts.mapIndexed { i, b -> MiniJson.write(mapOf("event" to "message", "id" to "m$i", "time" to 1.8e9 + i, "message" to b)) }.joinToString("\n")
+        } to posts
     }
 
     val allTitles: MutableSet<String> = java.util.Collections.synchronizedSet(LinkedHashSet<String>())
@@ -329,14 +342,14 @@ object CoreTests {
         var verdictFn: ((String) -> Pair<String, Long>?)? = null
         var pcSig = false                                              // 1.1.15: the linked PC is running and was heard a moment ago
         var place = 0 to 1; val sightings = ArrayList<Pair<String, Double?>>(); val own = ArrayList<Pair<String, Double?>>()
-        val storeSightings = ArrayList<String>(); var race = false; var raceAnswer: Boolean? = null; val raceLog = ArrayList<String>()
+        val storeSightings = ArrayList<String>(); val cartSaid = ArrayList<String>(); var nBuyers = 1; init { CartNews.clear() }
         // (1.1.16: the tests written before the pace finder and the data limit keep the gap they were written for - 6 s - and no
         //  data limit; the tests of those two switch them on themselves)
         init { store.writeFile("amz_pace.json", "{\"gap\":6000}") }
-        val engine = Engine(store, amz, said, clock, { net }, { desk }, { other }, { mode }, { a -> verdictFn?.invoke(a) ?: verdicts[a] },
+        val engine = Engine(store, amz, said, clock, { net }, { desk }, { other }, { mode },
             failover = { fo }, pcHanded = { handed }, pcWatches = { pcw }, battery = { batt }, onSighting = { a, p -> sightings.add(a to p) },
             turn = { place }, onOwn = { a, p -> own.add(a to p) }, onStoreSighting = { a, st, p -> storeSightings.add("$a|$st|$p") },
-            raceOn = { race }, raceLock = { a -> raceLog.add("claim $a"); raceAnswer }, raceRelease = { a, how -> raceLog.add("release $a $how") },
+            cartNews = { w, st, a, n -> cartSaid.add("$w $st $a" + (if (n > 1) " x$n" else "")); CartNews.put(w, st, CartNews.ME, n, a, clock.t) }, buyers = { nBuyers },
             rxBytes = { amz.rx }, pcSignals = { pcSig })
         // (1.1.18: the tests written before the sign-in check count every store page that is opened - they keep it off; test 308 is its own)
         init { engine.signChecksOn = false }
@@ -452,12 +465,12 @@ object CoreTests {
             w.store.settings().cooldownUntil > w.clock.t && w.said.needYou.size == 1 && w.amz.gotoCount == g && w.amz.begins == 0
         }
         t("13 Amazon says no order: not placed, may be tried again") {
-            val w = World(); w.add("B0TEST0001", 120.0, true); w.amz.placeFail = 1; w.check("B0TEST0001")
+            val w = World(); w.add("B0TEST0001", 120.0, true); w.amz.placeFail = 1; w.amz.failWords = "There was a problem with your order"; w.check("B0TEST0001")
             val p = w.p("B0TEST0001")
             !p.purchased && !p.attempted && p.fails == 1 && p.status.startsWith("NOT BOUGHT") && w.said.bought.isEmpty()
         }
         t("14 three failed checkouts in one restock: the same offer waits 30 s (1.1.7; until 1.1.6: 10 min) and tells you once") {
-            val w = World(); w.add("B0TEST0001", 120.0, true); w.amz.placeFail = 3
+            val w = World(); w.add("B0TEST0001", 120.0, true); w.amz.placeFail = 3; w.amz.failWords = "There was a problem with your order"
             w.check("B0TEST0001"); w.check("B0TEST0001"); w.check("B0TEST0001"); w.check("B0TEST0001")
             val p = w.p("B0TEST0001")
             w.amz.begins == 3 && p.lockedUntil > w.clock.t && p.lockedUntil - w.clock.t <= 30_000 && w.said.needYou.count { it.startsWith("Checkout is not finishing") } == 1
@@ -635,8 +648,8 @@ object CoreTests {
         }
         t("42 linked desktop buys: this phone does not check out, stands by every 10 min, no restock message for a Buy product") {
             val w = World(desk = true); w.add("B0TEST0001", 120.0, true); w.check("B0TEST0001")
-            w.amz.begins == 0 && w.said.restocks.isEmpty() && w.store.log().any { it.contains("the linked desktop buys it") } &&
-                run { w.clock.t += 2 * 60_000; w.amz.gotoCount = 0; w.engine.step(); w.amz.gotoCount == 0 && w.said.last.contains("stands by") }
+            w.amz.begins == 0 && w.said.restocks.isEmpty() && w.store.log().any { it.contains("your PC buys it (this device only watches)") } &&
+                run { w.clock.t += 2 * 60_000; w.amz.gotoCount = 0; w.engine.step(); w.amz.gotoCount == 0 && w.said.last.startsWith("The PC buys") }
         }
         t("43 desktop stopped / silent: this phone buys again") {
             val w = World(desk = true); w.add("B0TEST0001", 120.0, true); w.check("B0TEST0001")
@@ -886,31 +899,24 @@ object CoreTests {
             val w = World(practice = false); w.add("B0TEST0204", 500.0, buy = true, price = 99.99)
             w.engine.send(Engine.Cmd.PracticeAny("B0TEST0204")); w.engine.step()
             w.amz.begins == 1 && w.amz.places == 0 && w.store.products().count { it.asin == "B0TEST0204" } == 1 && !w.p("B0TEST0204").attempted }
-        t("105_two_phones_one_buyer_and_a_phone_is_never_taken_for_the_desktop") {
+        t("105_two_phones_both_buy_and_a_phone_is_never_taken_for_the_desktop") {
             val code = LinkCrypto.make(); val (_, sec) = LinkCrypto.parse(code)!!
-            val posts = ArrayList<String>()
-            val net = object : LinkNet {
-                override fun post(url: String, body: String, asFile: Boolean): Int { posts.add(body); return 200 }
-                override fun get(url: String): String = posts.mapIndexed { i, b -> MiniJson.write(mapOf("event" to "message", "id" to "m$i", "time" to 1.8e9 + i, "message" to b)) }.joinToString("\n")
-            }
+            val (net, posts) = hub()
             val wa = World(); val wb = World()
             var aBuys = true
             val la = Link(wa.store, net, { mapOf("amz" to aBuys, "av" to 10L) }) { wa.clock.t }
             val lb = Link(wb.store, net, { mapOf("amz" to true, "av" to 10L) }) { wb.clock.t }
             la.connect(code); lb.connect(code)
             la.cycle(); lb.cycle(); la.cycle(); lb.cycle()
-            val one = la.otherPhoneBuys() != lb.otherPhoneBuys()
+            // (1.1.21: both - until 1.1.20 only the one whose id came first)
+            val both = la.otherPhoneBuys() && lb.otherPhoneBuys() && la.buyRole("both", true) == "here" && lb.buyRole("both", true) == "here" && la.buyers() == 2 && lb.buyers() == 2
             val noDesk = !la.desktopBuys() && !lb.desktopBuys() && la.state().second.contains("waiting for the desktop") && la.otherPhones() == 1
-            // the desktop buys: both stand by
-            val o = mapOf("v" to 1, "d" to "d-x", "r" to "desktop", "at" to wa.clock.t / 1000.0, "amz" to true, "items" to emptyList<Any>())
-            posts.add(LinkCrypto.seal(sec, MiniJson.write(o)))
+            posts.add(LinkCrypto.seal(sec, MiniJson.write(mapOf("v" to 1, "d" to "d-x", "r" to "desktop", "at" to wa.clock.t / 1000.0, "amz" to true, "items" to emptyList<Any>()))))
             la.cycle(); lb.cycle()
-            val bothStand = la.othersBuy() && lb.othersBuy()
-            // the first phone does not buy (Buy off there): the other one is the buyer when the desktop stops
-            val bye = mapOf("v" to 1, "d" to "d-x", "r" to "desktop", "at" to wa.clock.t / 1000.0, "amz" to true, "bye" to true, "items" to emptyList<Any>())
-            posts.add(LinkCrypto.seal(sec, MiniJson.write(bye)))
+            val three = la.buyers() == 3 && lb.buyers() == 3 && la.buyRole("both", true) == "here" && lb.state().second.contains("both buy")
+            posts.add(LinkCrypto.seal(sec, MiniJson.write(mapOf("v" to 1, "d" to "d-x", "r" to "desktop", "at" to wa.clock.t / 1000.0, "amz" to true, "bye" to true, "items" to emptyList<Any>()))))
             aBuys = false; la.touched(); la.cycle(); lb.cycle(); la.cycle()
-            one && noDesk && bothStand && !lb.othersBuy() }
+            both && noDesk && three && !lb.othersBuy() && lb.buyers() == 1 }
         t("106_every_product_field_kept_over_a_restart") {
             // (a regression guard: 1.8 / 1.9 lost Buy 1/2/3 at every start - a line of the reading code had become a comment)
             val p = Product(id = "x1", asin = "B0TEST0106", name = "N", cap = 12.5, kind = "box", watch = false, buy = true, tokens = listOf("a", "b"),
@@ -925,43 +931,21 @@ object CoreTests {
                     runIcon = false, autoUpdate = false).toMap()))) == Settings(watching = true, buying = true, practice = false, intervalSec = 120, wifiOnly = true,
                     autoReport = false, runIcon = false, autoUpdate = false) }
         // ---- 2.2 (owner, 2026-11-17): who buys on Amazon (pc / phone / both), the PC's fast signal, the $5 cap steps, all products
-        t("107_both_pc_failed_then_the_phone_orders") {
-            val w = World(desk = true); w.mode = "both"; w.add("B0TEST0301", 120.0, true)
-            w.verdicts["B0TEST0301"] = "failed" to w.clock.t
-            w.check("B0TEST0301")
-            w.amz.places == 1 && w.p("B0TEST0301").purchased }
-        t("108_both_pc_bought_the_phone_does_not_order") {
-            val w = World(desk = true); w.mode = "both"; w.add("B0TEST0302", 120.0, true)
-            w.verdicts["B0TEST0302"] = "bought" to w.clock.t
-            w.check("B0TEST0302")
-            val p = w.p("B0TEST0302")
-            w.amz.begins == 1 && w.amz.places == 0 && w.amz.replyOk == false && !p.buy && !p.attempted && !p.purchased && p.status.contains("PC BOUGHT") &&
-                w.said.problems.isEmpty() }
-        t("109_both_pc_silent_about_it_the_phone_orders_after_10s") {
-            val w = World(desk = true); w.mode = "both"; w.add("B0TEST0303", 120.0, true)
-            val t0 = w.clock.t
-            w.check("B0TEST0303")
-            w.amz.places == 1 && w.clock.t - t0 >= Engine.HOLD_NONE_MS }
-        t("110_both_pc_started_and_never_said_how_it_ended_no_order") {
-            val w = World(desk = true); w.mode = "both"; w.add("B0TEST0304", 120.0, true)
-            w.verdicts["B0TEST0304"] = "started" to w.clock.t
-            w.check("B0TEST0304")
-            val p = w.p("B0TEST0304")
-            w.amz.places == 0 && !p.attempted && p.status.contains("never two orders") }
-        t("111_both_the_pc_word_arrives_while_waiting") {
-            val w = World(desk = true); w.mode = "both"; w.add("B0TEST0305", 120.0, true)
-            val t0 = w.clock.t
-            w.verdictFn = { _ -> if (w.clock.t - t0 < 30_000) "started" to t0 else "failed" to w.clock.t }
-            w.check("B0TEST0305")
-            w.amz.places == 1 && w.clock.t - t0 >= 30_000 && w.clock.t - t0 < Engine.HOLD_MS }
+        t("107_both_buy_this_phone_orders_at_once_whatever_the_pc_does") {
+            // (1.1.21; until 1.1.20: it waited up to 85 s for the PC's own try, and did not order when no word came)
+            val w = World(desk = true); w.mode = "both"; w.pcSig = true; w.add("B0TEST0301", 120.0, true)
+            val t0 = w.clock.t; w.check("B0TEST0301"); val took = w.clock.t - t0
+            val alone = World(); alone.mode = "solo"; alone.add("B0TEST0301", 120.0, true); val t1 = alone.clock.t; alone.check("B0TEST0301"); val solo = alone.clock.t - t1
+            println("    107: with the PC $took ms, alone $solo ms")
+            w.amz.places == 1 && w.p("B0TEST0301").purchased && took == solo }
         t("112_pc_mode_linked_pc_buys_the_phone_stands_by_and_status_says_why") {
             val w = World(desk = true); w.add("B0TEST0306", 120.0, true)
             w.check("B0TEST0306"); w.engine.step()
-            w.amz.begins == 0 && w.said.last.contains("stands by") && w.said.last.contains("Linked devices") }
-        t("113_both_another_phone_first_in_line_this_one_does_not_buy") {
+            w.amz.begins == 0 && w.said.last.startsWith("The PC buys") && w.said.last.contains("Linked devices") }
+        t("113_both_another_phone_buys_too_and_this_one_does_not_wait_for_it") {
             val w = World(desk = true); w.mode = "both"; w.other = true; w.add("B0TEST0307", 120.0, true)
             w.check("B0TEST0307")
-            w.amz.begins == 0 && w.amz.places == 0 }
+            w.amz.places == 1 && w.p("B0TEST0307").purchased }
         t("114_phone_mode_the_pc_signal_looks_at_once_and_buys") {
             val w = World(desk = false); w.mode = "phone"; w.add("B0TEST0308", 120.0, true)
             w.store.update("idB0TEST0308") { it.copy(lastCheck = w.clock.t) }          // (just looked: not due for a while)
@@ -1006,13 +990,6 @@ object CoreTests {
                 Settings.fromMap(mapOf("buyMode" to "everyone")).buyMode == "both" &&
                 Settings.fromMap(MiniJson.obj(MiniJson.write(Settings(buyMode = "both", buyModeAt = 5).toMap()))).let { it.buyMode == "both" && it.buyModeAt == 5L } }
         // ---- 2.3 (owner, 2026-11-17): each device its own buying choice; Settings, Linked devices; the price bar's labels
-        fun hub(): Pair<LinkNet, ArrayList<String>> {
-            val posts = ArrayList<String>()
-            return object : LinkNet {
-                override fun post(url: String, body: String, asFile: Boolean): Int { posts.add(body); return 200 }
-                override fun get(url: String): String = posts.mapIndexed { i, b -> MiniJson.write(mapOf("event" to "message", "id" to "m$i", "time" to 1.8e9 + i, "message" to b)) }.joinToString("\n")
-            } to posts
-        }
         t("120_a_choice_stays_on_its_own_device_the_pc_echo_changes_nothing") {
             val code = LinkCrypto.make(); val (_, sec) = LinkCrypto.parse(code)!!
             val (net, posts) = hub()
@@ -1475,7 +1452,7 @@ object CoreTests {
             w.engine.send(Engine.Cmd.Crowd("B0TEST0001")); w.engine.step()
             val shown = Store.shown(w.store.log())
             val ours = shown.filter { it.contains("B0TEST0001") || it.contains("Test Product") }
-            ours.size == 1 && ours[0].contains("in stock at \$89.99 (another Restalker spotted it first) - the linked desktop buys it (this phone stands by).") &&
+            ours.size == 1 && ours[0].contains("in stock at \$89.99 (another Restalker spotted it first) - your PC buys it (this device only watches).") &&
                 w.store.log().any { it.contains("another Restalker saw it in stock - looking now") } && w.amz.begins == 0 }
         t("155_crowd_tip_not_in_stock_no_activity_line") {
             val w = World(desk = true); w.add("B0TEST0001", 120.0, true, stock = false)
@@ -1506,61 +1483,63 @@ object CoreTests {
             val r0 = w.amz.rests
             w.clock.t += 10_000; e.step()                                  // (next look in ~80 s: the page rests meanwhile)
             e.meter.count("looks") == 1 && e.meter.of("looks") > 0 && w.amz.rests > r0 }
-        t("159_standby_line_says_the_real_reason") {
-            val w = World(desk = false); w.other = true; w.add("B0TEST0004", 120.0, true, price = 89.99)
+        t("159_a_device_that_only_watches_says_who_buys") {
+            val w = World(desk = false); w.other = true; w.fo = false; w.add("B0TEST0004", 120.0, true, price = 89.99)
             w.check("B0TEST0004")
-            val shown = Store.shown(w.store.log())
-            shown.any { it.contains("in stock at \$89.99 - another phone / tablet buys it (this one stands by).") } &&
-                shown.none { it.contains("the linked desktop buys it") } && w.amz.begins == 0 }
-        // ---- 2.15 (owner, 2026-11-19: "Its a race to checkout, so whichever happens first is the winner and should lock the product")
-        fun raceWorld(claim: Boolean?, mode: String = "both", desk: Boolean = true): Triple<World, Engine, ArrayList<String>> {
-            val w = World(desk = desk); w.mode = mode
-            val rel = ArrayList<String>()
-            val e = Engine(w.store, w.amz, w.said, w.clock, { w.net }, { w.desk }, { w.other }, { w.mode }, { a -> w.verdicts[a] },
-                failover = { w.fo }, pcHanded = { w.handed }, raceOn = { true }, raceLock = { claim }, raceRelease = { a, r -> rel += "$a:$r" })
-            return Triple(w, e, rel)
-        }
-        t("160_race_won_orders_at_once_and_keeps_the_others_out") {
-            val (w, e, rel) = raceWorld(true)
-            w.add("B0TEST0001", 120.0, true); e.check(w.p("B0TEST0001"))
-            w.p("B0TEST0001").purchased && w.amz.places == 1 && rel == listOf("B0TEST0001:bought") &&
-                w.store.log().none { it.contains("waiting for the PC's own try") } }          // (no 2.2 wait: the lock decides)
-        t("161_race_lost_never_orders_and_counts_nothing_against_this_device") {
-            val (w, e, rel) = raceWorld(false)
-            w.add("B0TEST0001", 120.0, true); e.check(w.p("B0TEST0001"))
-            val p = w.p("B0TEST0001")
-            w.amz.places == 0 && !p.purchased && !p.attempted && p.buy && p.fails == 0 && rel.isEmpty() &&
-                p.status.startsWith("ANOTHER OF YOUR DEVICES IS ORDERING IT") && w.said.problems.isEmpty() && w.said.needYou.isEmpty() }
-        t("162_race_lock_not_reachable_falls_back_to_the_pc_first_rule") {
-            val (w, e, rel) = raceWorld(null)
-            w.verdicts["B0TEST0001"] = "bought" to w.clock.t
-            w.add("B0TEST0001", 120.0, true); e.check(w.p("B0TEST0001"))
-            w.amz.places == 0 && rel.isEmpty() && w.p("B0TEST0001").status.startsWith("THE PC BOUGHT IT") }
-        t("163_race_won_but_amazon_says_no_order_frees_the_lock") {
-            val (w, e, rel) = raceWorld(true)
-            w.add("B0TEST0001", 120.0, true); w.amz.placeFail = 1; e.check(w.p("B0TEST0001"))
-            !w.p("B0TEST0001").purchased && rel == listOf("B0TEST0001:failed") }
-        t("164_race_on_two_phones_both_may_buy_pc_mode_still_only_watches") {
-            val (w, e, _) = raceWorld(true, desk = false); w.other = true
-            w.add("B0TEST0001", 120.0, true); e.check(w.p("B0TEST0001"))
-            val (w2, e2, _) = raceWorld(true, mode = "pc", desk = true)
-            w2.add("B0TEST0002", 120.0, true); e2.check(w2.p("B0TEST0002"))
-            w.amz.places == 1 && w2.amz.places == 0 }
-        t("165_race_ready_only_when_every_linked_device_knows_the_lock") {
+            val a = Store.shown(w.store.log()).any { it.contains("in stock at \$89.99 - your other phone / tablet buys it (this device only watches).") } && w.amz.begins == 0
+            val x = World(desk = true); x.add("B0TEST0004", 120.0, true, price = 89.99); x.check("B0TEST0004")
+            val b = Store.shown(x.store.log()).any { it.contains("your PC buys it (this device only watches).") } && x.amz.begins == 0
+            // nobody buys (allowed): it says so, and buys nothing - also with "takes over when the PC stops" on, while the PC is one that only watches
+            val y = World(desk = false); y.handed = true; y.fo = true; y.add("B0TEST0004", 120.0, true, price = 89.99); y.check("B0TEST0004")
+            val c = Store.shown(y.store.log()).any { it.contains("- this device only watches (Settings, Linked devices).") } && y.amz.begins == 0
+            println("    159: $a $b $c"); a && b && c }
+        // ---- 1.1.21 (the owner, 2026-12-28): one Buy switch per device, set from any device; nobody buys is allowed
+        t("165_who_buys_one_switch_per_device_set_from_any_device_the_last_change_wins_whatever_the_clocks_say") {
             val code = LinkCrypto.make(); val (_, sec) = LinkCrypto.parse(code)!!
             val (net, posts) = hub()
-            val wa = World(); val la = Link(wa.store, net, { mapOf("amz" to true) }) { wa.clock.t }
-            la.connect(code); la.cycle()
-            val sentLk = posts.mapNotNull { LinkCrypto.unseal(sec, it)?.let { j -> MiniJson.obj(j) } }.any { it["lk"] == true }
-            fun pc(lk: Boolean) = posts.add(LinkCrypto.seal(sec, MiniJson.write(mapOf("v" to 1, "d" to "d-pc", "r" to "desktop", "at" to wa.clock.t / 1000.0,
-                "amz" to true, "items" to emptyList<Any>(), "lk" to lk))))
-            pc(false); la.cycle(); val oldPc = la.raceReady()
-            pc(true); la.cycle(); val newPc = la.raceReady()
-            posts.add(LinkCrypto.seal(sec, MiniJson.write(mapOf("v" to 1, "d" to "p-old", "r" to "phone", "at" to wa.clock.t / 1000.0, "amz" to true,
-                "items" to emptyList<Any>()))))
-            la.cycle(); val oldPhone = la.raceReady()
-            val g = la.lockGroup()
-            sentLk && !oldPc && newPc && !oldPhone && g != null && g.length == 32 && g == LinkCrypto.lockGroup(sec) && g.matches(Regex("[0-9a-f]{32}")) }
+            val wa = World(); val wb = World(); val wc = World()
+            wb.clock.t += 9 * 3_600_000L                                   // (one device's clock is 9 hours off)
+            wa.clock.t -= 0
+            fun lk(w: World, n: String) = Link(w.store, net, { mapOf("amz" to (w.store.settings().buyMode != "pc"), "nm" to n, "vn" to "1.1.21") }) { w.clock.t }
+            val la = lk(wa, "Phone"); val lb = lk(wb, "Tablet"); val lc = lk(wc, "Second phone")
+            listOf(wa, wb, wc).forEach { it.store.setSettings { s -> s.copy(buyMode = "both") } }
+            la.connect(code); lb.connect(code); lc.connect(code)
+            fun round() { repeat(2) { listOf(la, lb, lc).forEach { it.cycle() } } }
+            var pcList: Map<String, Any?> = emptyMap(); var pcOn = true; var pcN = 1L; var k = 0
+            fun pc() {                                                     // the PC's side of the same rule (phonelink.py who_merge)
+                posts.toList().forEach { b -> MiniJson.obj(LinkCrypto.unseal(sec, b) ?: "")?.get("wb").asMap()?.forEach { (d, v) -> val l = v.asList(); val c = pcList[d].asList()
+                    if (c.isEmpty() || (l[1].asLong()!! > c[1].asLong()!!) || (l[1].asLong() == c[1].asLong() && l[2].asStr()!! > c[2].asStr()!!)) { pcList = pcList + (d to v); if (d == "d-x") { pcOn = l[0].asLong() == 1L; pcN = l[1].asLong()!! } } } }
+                pcList = pcList + ("d-x" to (pcList["d-x"] ?: listOf(if (pcOn) 1 else 0, pcN, "d-x")))
+                posts.add(LinkCrypto.seal(sec, MiniJson.write(mapOf("v" to 1, "d" to "d-x", "r" to "desktop", "at" to wa.clock.t / 1000.0 + k++, "amz" to pcOn, "hand" to !pcOn, "items" to emptyList<Any>(), "wb" to pcList))))
+            }
+            round(); pc(); round()
+            val start = la.buyers() == 4 && la.devices("Phone").all { it.mode == "both" }
+            // the phone switches the PC and the tablet off
+            val pcId = la.devices("Phone").first { it.pc }.id; val tab = la.devices("Phone").first { it.name == "Tablet" }.id
+            la.setWho(pcId, false); la.setWho(tab, false); pc(); round(); pc(); round()
+            val off = !pcOn && wb.store.settings().buyMode == "pc" && wa.store.settings().buyMode == "both" && wb.store.log().any { it.contains("only watches now (changed on Phone") } &&
+                lc.devices("x").first { it.pc }.mode == "pc" && lc.devices("x").first { it.name == "Tablet" }.mode == "pc" && la.buyers() == 2
+            // the tablet (its clock 9 hours ahead) switches itself on; right after that the second phone switches it off again: the last change counts
+            lb.setWho("", true); round(); lc.setWho(tab, false); round()
+            val last = wb.store.settings().buyMode == "pc" && la.devices("x").first { it.name == "Tablet" }.mode == "pc"
+            // nobody buys: every device says so, nobody takes over from a PC whose buying was switched off - also after it was closed
+            la.setWho("", false); la.setWho(lc.devices("x").first { it.me }.id, false); round(); pc(); round()
+            val nobody = listOf(wa, wb, wc).all { it.store.settings().buyMode == "pc" } && la.buyRole("pc", true) == "watch" && lb.buyRole("pc", true) == "watch"
+            wa.clock.t += 3 * 3_600_000L; val closed = la.buyRole("pc", true) == "watch" && la.pcOnlyWatches()
+            // the quick choices
+            la.setWhoAll("all"); round(); pc(); round()
+            val all = pcOn && listOf(wa, wb, wc).all { it.store.settings().buyMode == "both" }
+            la.setWhoAll("pc"); round(); pc(); round(); val onlyPc = pcOn && listOf(wa, wb, wc).all { it.store.settings().buyMode == "pc" }
+            la.setWhoAll("phones"); round(); pc(); round(); val phones = !pcOn && listOf(wa, wb, wc).all { it.store.settings().buyMode == "both" }
+            // an app older than 1.1.21 (it keeps no list): what it says of itself counts
+            posts.add(LinkCrypto.seal(sec, MiniJson.write(mapOf("v" to 1, "d" to "p-old", "r" to "phone", "at" to wa.clock.t / 1000.0, "amz" to true, "nm" to "Old", "bm" to "both", "items" to emptyList<Any>())))); round()
+            la.setWho("p-old", false)
+            val asked = posts.mapNotNull { MiniJson.obj(LinkCrypto.unseal(sec, it) ?: "") }.last { it.containsKey("set") }["set"].asMap()!!.let { it["d"] == "p-old" && it["bm"] == "pc" }
+            posts.add(LinkCrypto.seal(sec, MiniJson.write(mapOf("v" to 1, "d" to "p-old", "r" to "phone", "at" to wa.clock.t / 1000.0, "amz" to true, "nm" to "Old", "bm" to "both", "items" to emptyList<Any>())))); round()
+            val old = la.devices("x").first { it.id == "p-old" }.mode == "both"
+            println("    165: start=$start off=$off last=$last nobody=$nobody closed=$closed all=$all onlyPc=$onlyPc phones=$phones asked=$asked old=$old")
+            start && off && last && nobody && closed && all && onlyPc && phones && asked && old
+        }
         t("166_activity_shows_only_restocks_checkouts_and_problems") {
             val keep = listOf("11-18 21:57:34  Nauctis Collector Booster Box: in stock at \$323.88 (another Restalker spotted it first) - the linked desktop buys it (this phone stands by).",
                 "11-19 04:39:59  Nauctis Secret Lair Bundle: CHECKOUT started (\$89.99, cap \$90.00)",
@@ -1598,7 +1577,7 @@ object CoreTests {
         // ... an alert sent if an item is restocked at MSRP"): until 1.1.15 a product without a cap was told at ANY price
         t("168_no_cap_watch_is_read_and_shared_never_told_never_bought_but_told_once_at_or_under_msrp") {
             val w = World(); val seen = ArrayList<String>()
-            val e = Engine(w.store, w.amz, w.said, w.clock, { "wifi" }, { false }, { false }, { "both" }, { null }, onSighting = { a, _ -> seen.add(a) })
+            val e = Engine(w.store, w.amz, w.said, w.clock, { "wifi" }, { false }, { false }, { "both" }, onSighting = { a, _ -> seen.add(a) })
             w.add("B0NOCAP001", 0.0, buy = true, price = 650.0)          // (Buy on without a cap - e.g. an old record: still never bought)
             e.check(w.p("B0NOCAP001"))
             val p = w.p("B0NOCAP001")
@@ -1628,7 +1607,7 @@ object CoreTests {
         // 2.15 (owner: "When the app starts up, it should do an automatic 1 time check of all products so that the data is included as a base")
         t("170_start_up_look_writes_prices_of_unwatched_products_quietly") {
             val w = World(); val seen = ArrayList<String>()
-            val e = Engine(w.store, w.amz, w.said, w.clock, { "wifi" }, { false }, { false }, { "both" }, { null }, onSighting = { a, _ -> seen.add(a) })
+            val e = Engine(w.store, w.amz, w.said, w.clock, { "wifi" }, { false }, { false }, { "both" }, onSighting = { a, _ -> seen.add(a) })
             w.add("B0BASE0001", 0.0, buy = false, price = 120.0); w.store.update("idB0BASE0001") { it.copy(watch = false) }
             w.add("B0BASE0002", 0.0, buy = false, stock = false); w.store.update("idB0BASE0002") { it.copy(watch = false) }
             e.send(Engine.Cmd.Baseline("idB0BASE0001")); e.step()
@@ -2342,7 +2321,7 @@ object CoreTests {
             l.earlyJunk == 4 && l2.stage == "trial" && !l2.early() && l2.earlyJunk == 4 && l2.until == l.until && l3.early() && l3.stage == "default"
         }
         t("224_the_wait_after_failed_checkouts_grows_30s_1_2_5_min_and_no_longer") {
-            val w = World(); w.add("B0TEST0001", 120.0, true); w.amz.placeFail = 99
+            val w = World(); w.add("B0TEST0001", 120.0, true); w.amz.placeFail = 99; w.amz.failWords = "There was a problem with your order"
             val waits = ArrayList<Long>()
             repeat(3) { w.check("B0TEST0001") }; waits += w.p("B0TEST0001").lockedUntil - w.clock.t
             repeat(4) { w.clock.t = w.p("B0TEST0001").lockedUntil + 1; w.check("B0TEST0001"); waits += w.p("B0TEST0001").lockedUntil - w.clock.t }
@@ -2351,14 +2330,14 @@ object CoreTests {
             near(waits[0], 30_000) && near(waits[1], 60_000) && near(waits[2], 120_000) && near(waits[3], 300_000) && near(waits[4], 300_000) && told == 1
         }
         t("225_a_new_restock_or_another_price_ends_that_wait_at_once") {
-            val w = World(); w.add("B0TEST0001", 120.0, true); w.amz.placeFail = 3
+            val w = World(); w.add("B0TEST0001", 120.0, true); w.amz.placeFail = 3; w.amz.failWords = "There was a problem with your order"
             repeat(3) { w.check("B0TEST0001") }
             val waiting = w.p("B0TEST0001").lockedUntil > w.clock.t
             val b0 = w.amz.begins; w.clock.t += 2_000; w.check("B0TEST0001")
             val same = w.amz.begins == b0                                               // the same standing offer: it waits
             w.amz.items["B0TEST0001"]!!.price = 94.99; w.clock.t += 2_000; w.check("B0TEST0001")
             val price = w.amz.begins == b0 + 1 && w.p("B0TEST0001").purchased          // another price: tried at once (and bought)
-            val w2 = World(); w2.add("B0TEST0001", 120.0, true); w2.amz.placeFail = 3
+            val w2 = World(); w2.add("B0TEST0001", 120.0, true); w2.amz.placeFail = 3; w2.amz.failWords = "There was a problem with your order"
             repeat(3) { w2.check("B0TEST0001") }
             w2.amz.items["B0TEST0001"]!!.stock = false; w2.clock.t += 2_000; w2.check("B0TEST0001")
             val still = w2.p("B0TEST0001").lockedUntil > w2.clock.t                     // sold out: nothing new yet
@@ -2850,7 +2829,7 @@ object CoreTests {
             println("    261: ordered=$ordered booked=$booked told=$told once=$once (${w.amz.pressed}) order=$order never2=$never2 report=$report")
             ordered && booked && told && once && order && never2 && report
         }
-        t("262_nothing_is_bought_at_a_store_you_did_not_switch_on_or_while_a_linked_pc_buys") {
+        t("262_nothing_is_bought_at_a_store_you_switched_off_or_on_a_device_that_only_watches") {
             val A = "B0TEST0001"
             fun world(buy: Boolean = true, cap: Double = 100.0, on: Boolean = true, price: Double? = 89.99, f: (World) -> Unit = {}): Pair<World, FakeShop> {
                 val w = World(); w.batt = 80 to true; val sh = w.atStore(A, "target", cap, buy, price = price, storeOn = on); f(w); w.runFor(12 * 60_000L); return w to sh }
@@ -2858,8 +2837,8 @@ object CoreTests {
             val notOn = sa.places == 0 && sa.cart.isEmpty() && a.amz.pressed.isEmpty() && a.said.storeRestocks.size == 1 && !a.p(A).purchased && a.p(A).buy
             val (b, sb) = world { it.mode = "pc"; it.desk = true }                                // a linked PC buys: it does the other stores itself
             val pcBuys = sb.places == 0 && sb.cart.isEmpty() && b.said.storeRestocks.size == 1
-            val (b2, sb2) = world { it.mode = "both"; it.desk = true }                            // ... also with "all buy together" (two devices in one store cart would spoil each other's order)
-            val pcBoth = sb2.places == 0 && sb2.cart.isEmpty() && b2.said.storeRestocks.size == 1
+            val (b2, sb2) = world { it.mode = "both"; it.desk = true }                            // ... the PC and this phone both buy: it buys here too (1.1.21)
+            val pcBoth = sb2.places == 1 && b2.p(A).purchased
             val (c, sc) = world(buy = false)                                                      // Buy is off for the product
             val buyOff = sc.places == 0 && c.said.storeRestocks.size == 1
             val (d, sd) = world(cap = 0.0, buy = false)                                           // 1.1.16: watched without a cap - read and shown as for sale, never told, never bought
@@ -3054,25 +3033,37 @@ object CoreTests {
             println("    266: quiet=$quiet overNotLooked=$overNotLooked looked=$looked ($took $noLink $twice) boughtItself=$boughtItself wordAlone=$wordAlone browserKept=$browserKept afterBrowser=$afterBrowser shares=$shares")
             quiet && overNotLooked && looked && boughtItself && wordAlone && browserKept && afterBrowser && shares
         }
-        t("267_your_devices_take_a_stores_one_cart_one_at_a_time_the_claim_is_made_before_anything_is_added") {
+        t("267_your_devices_share_a_stores_one_cart_and_tell_each_other_nobody_waits") {
             val A = "B0TEST0001"
-            val w = World(); w.batt = 80 to true; w.mode = "both"; w.race = true; w.raceAnswer = false      // another of your devices has claimed it
-            val shop = w.atStore(A, "target", 100.0, buy = true, price = 89.99)
-            w.runFor(3 * 60_000L)
-            val stoodBack = shop.places == 0 && shop.cart.isEmpty() && w.amz.pressed.isEmpty() && w.raceLog == listOf("claim $A") && !w.p(A).attempted && !w.p(A).inProgress
-            val w2 = World(); w2.batt = 80 to true; w2.mode = "both"; w2.race = true; w2.raceAnswer = true      // this device has it
-            val s2 = w2.atStore(A, "target", 100.0, buy = true, price = 89.99)
-            w2.runFor(3 * 60_000L)
-            val won = s2.places == 1 && w2.raceLog == listOf("claim $A", "release $A bought")
-            val w3 = World(); w3.batt = 80 to true; w3.mode = "both"; w3.race = true; w3.raceAnswer = true
-            val s3 = w3.atStore(A, "target", 100.0, buy = true, price = 89.99); s3.taxRate = 0.3
-            w3.runFor(3 * 60_000L)
-            val freed = s3.places == 0 && w3.raceLog == listOf("claim $A", "release $A failed")   // not bought: the others are let in again at once
-            val w4 = World(); w4.batt = 80 to true; w4.race = true; w4.raceAnswer = null          // the lock could not be asked (no link): this device goes on alone
-            val s4 = w4.atStore(A, "target", 100.0, buy = true, price = 89.99); w4.runFor(3 * 60_000L)
-            val alone = s4.places == 1 && w4.raceLog == listOf("claim $A")
-            println("    267: stoodBack=$stoodBack won=$won (${w2.raceLog}) freed=$freed (${w3.raceLog}) alone=$alone")
-            stoodBack && won && freed && alone
+            fun w(n: Int = 3) = World().also { it.batt = 80 to true; it.mode = "both"; it.nBuyers = n }
+            // alone: it says what it does, in this order
+            val a = w(); val s1 = a.atStore(A, "target", 100.0, buy = true, price = 89.99); a.runFor(3 * 60_000L)
+            val said = s1.places == 1 && a.cartSaid == listOf("adding target $A", "added target $A", "pressed target $A", "ordered target $A")
+            // another device put it in a moment ago: not added again - straight to the cart, and ordered
+            val b = w(); val s2 = b.atStore(A, "target", 100.0, buy = true, price = 89.99); s2.other(); CartNews.put("added", "target", "PC", 1, A, b.clock.t); b.runFor(60_000L)
+            val shared = s2.places == 1 && s2.adds == 0 && s2.lastPieces == 1
+            // both added in the same moment: two pieces in the cart - ordered as they are, the price of one held against the cap
+            val c = w(); val s3 = c.atStore(A, "target", 100.0, buy = true, price = 89.99); s3.other(); c.runFor(60_000L)
+            val two = s3.places == 1 && s3.lastPieces == 2 && c.cartSaid.last() == "ordered target $A x2"
+            // ... the same where the store shows the price of ONE piece; and one that is over the cap is never ordered, however it is shown
+            val c2 = w(); val s3b = c2.atStore(A, "target", 100.0, buy = true, price = 89.99); s3b.other(); s3b.onePrice = true; c2.runFor(60_000L)
+            val oneShown = s3b.places == 1 && s3b.lastPieces == 2
+            val over = listOf(true, false).all { one -> val d = w(); val x = d.atStore(A, "target", 100.0, buy = true, price = 89.99); x.other(); x.coPrice = 150.0; x.onePrice = one; d.runFor(60_000L); x.places == 0 }
+            // only this device buys: two pieces are never ordered (one is)
+            val e = w(1); val s5 = e.atStore(A, "target", 100.0, buy = true, price = 89.99); s5.other(); e.runFor(60_000L)
+            val one = s5.places == 0 || s5.lastPieces == 1
+            // this device's order fails while another one is still checking out: nothing is taken out from under it; alone it is left clean
+            val f = w(); val s6 = f.atStore(A, "target", 100.0, buy = true, price = 89.99); s6.other(); s6.taxRate = 0.3; CartNews.put("added", "target", "PC", 1, A, f.clock.t); f.runFor(20_000L)
+            val f2 = w(); val s6b = f2.atStore(A, "target", 100.0, buy = true, price = 89.99); s6b.taxRate = 0.3; f2.runFor(20_000L)
+            val kept = s6.places == 0 && s6.cart.isNotEmpty() && s6b.places == 0 && s6b.cart.isEmpty()
+            // the others have ordered as many as devices that buy: no more
+            val g = w(2); val s7 = g.atStore(A, "target", 100.0, buy = true, price = 89.99); CartNews.put("ordered", "target", "PC", 2, A, g.clock.t); g.runFor(20_000L)
+            val enough = s7.places == 0
+            // the PC said it was adding and then died: the cart is empty - this device adds it itself at its next try
+            val h = w(); val s8 = h.atStore(A, "target", 100.0, buy = true, price = 89.99); CartNews.put("adding", "target", "PC", 1, A, h.clock.t); h.runFor(3 * 60_000L)
+            val died = s8.places == 1
+            println("    267: said=$said ${a.cartSaid} shared=$shared (adds ${s2.adds}) two=$two (${s3.lastPieces} ${c.cartSaid}) oneShown=$oneShown over=$over one=$one kept=$kept enough=$enough died=$died")
+            said && shared && two && oneShown && over && one && kept && enough && died
         }
         t("268_walmart_best_buy_and_gamestop_buy_now_two_sellers_in_the_cart_and_the_settings_are_kept") {
             val A = "B0TEST0001"
@@ -3395,26 +3386,25 @@ object CoreTests {
             val wa = World(); val wb = World()
             val la = Link(wa.store, net, { mapOf("amz" to true, "av" to 50L) }) { wa.clock.t }
             val lb = Link(wb.store, net, { mapOf("amz" to true, "av" to 50L) }) { wb.clock.t }
-            val alone = la.buyRole("pc", true, false) == "here"                                  // not linked: this device
+            val alone = la.buyRole("pc", true) == "here"                                  // not linked: this device
             la.connect(code); lb.connect(code); la.cycle(); lb.cycle(); la.cycle(); lb.cycle()
-            val (first, second) = if (la.otherPhoneBuys()) lb to la else la to lb
-            // no PC was ever heard: the phone that is first buys; the second names the OTHER PHONE (until 1.1.12: "the desktop buys")
-            val noPc = first.buyRole("phone", true, false) == "here" && second.buyRole("phone", true, false) == "other" && second.buyRole("pc", true, false) == "other"
-            // ... and with the race to checkout on, both buy - the second is not on standby (it was labelled so, and let itself sleep)
-            val race = second.buyRole("phone", true, true) == "here" && second.buyRole("both", true, true) == "here" && second.buyRole("pc", true, true) == "other"
+            val first = la; val second = lb
+            // no PC was ever heard: both phones buy (until 1.1.20: only the one whose id came first)
+            val noPc = first.buyRole("phone", true) == "here" && second.buyRole("phone", true) == "here"
+            val race = second.buyRole("both", true) == "here" && second.buyRole("pc", false) == "none"
             // the PC runs and buys: a device that leaves buying to the PC names the PC; one set to buy itself buys
             fun pc(amz: Boolean, bye: Boolean = false, hand: Boolean = false) { posts.add(LinkCrypto.seal(sec, MiniJson.write(mapOf("v" to 1, "d" to "d-x", "r" to "desktop", "at" to wa.clock.t / 1000.0, "amz" to amz, "bye" to bye, "hand" to hand, "lk" to true, "items" to emptyList<Any>())))); la.cycle(); lb.cycle() }
             pc(true)
-            val pcBuys = first.buyRole("pc", true, false) == "pc" && first.buyRole("pc", false, false) == "pc" && first.buyRole("phone", true, false) == "here"
+            val pcBuys = first.buyRole("pc", true) == "pc" && first.buyRole("pc", false) == "pc" && first.buyRole("phone", true) == "here"
             // the PC was stopped (v168: every post of a stopped PC says so): never "the PC buys"
             pc(false, bye = true)
-            val stopped = first.buyRole("pc", true, false) == "here" && first.buyRole("pc", false, false) == "none" && !first.desktopBuys()
+            val stopped = first.buyRole("pc", true) == "here" && first.buyRole("pc", false) == "none" && !first.desktopBuys()
             // the PC handed buying to the phones: a "pc" device names another device
             pc(false, hand = true)
-            val handed = first.buyRole("pc", true, false) == "other"
+            val handed = first.buyRole("pc", true) == "watch"
             // nothing heard of the PC for 46 minutes: nobody says "the PC buys"
             pc(true); wa.clock.t += 46 * 60_000L; wb.clock.t += 46 * 60_000L
-            val silent = first.buyRole("pc", true, false) == "here" && first.buyRole("pc", false, false) == "none"
+            val silent = first.buyRole("pc", true) == "here" && first.buyRole("pc", false) == "none"
             println("    277: $alone $noPc $race $pcBuys $stopped $handed $silent")
             alone && noPc && race && pcBuys && stopped && handed && silent
         }
@@ -3808,7 +3798,7 @@ object CoreTests {
             val cell = world(); cell.mode = "both"; cell.desk = true; cell.pcw = true; cell.batt = 80 to true; cell.net = "mobile"; cell.runFor(31 * 60_000L)
             val mobileData = cell.amz.asks.size in 6..8 && !cell.engine.fullPace                   // charging but on mobile data: the saving pace (the data plan)
             val sb = world(); sb.mode = "pc"; sb.desk = true; sb.batt = 80 to true; sb.runFor(31 * 60_000L)
-            val standby = sb.amz.asks.size in 36..46 && sb.said.last.contains("stands by and watches at full pace")   // "PC only": it still does not buy, but it watches at full pace
+            val standby = sb.amz.asks.size in 36..46 && sb.said.last.contains("this device watches at full pace")   // "PC only": it still does not buy, but it watches at full pace
             val low = world(); low.mode = "solo"; low.batt = 20 to true; low.runFor(31 * 60_000L)
             val lowCharging = low.amz.asks.size in 36..46                                          // a low battery that is charging was never slowed
             println("    255: unplugged=${slow.amz.asks.size} charging=${full.amz.asks.size} said=$saidFull mobile=${cell.amz.asks.size} standby=${sb.amz.asks.size} '${sb.said.last.take(90)}' low=${low.amz.asks.size}")
@@ -3885,9 +3875,9 @@ object CoreTests {
             la.linesUnknown()
             val kept = la.pcOffNow() && !la.desktopBuys() && la.pcDown().since != null
             wa.clock.t += 20 * 60_000L
-            val keptLater = la.pcOffNow() && !la.desktopBuys() && la.buyRole("pc", true, false) == "here" && la.buyRole("pc", false, false) == "none"
+            val keptLater = la.pcOffNow() && !la.desktopBuys() && la.buyRole("pc", true) == "here" && la.buyRole("pc", false) == "none"
             wa.clock.t += 5_000L; post(); la.cycle()                                             // the PC posts again: heard - it is up
-            val unknown = kept && keptLater && !la.pcOffNow() && la.desktopBuys() && la.pcDown().since == null && la.buyRole("pc", true, false) == "pc" && la.buyRole("phone", true, false) == "here"
+            val unknown = kept && keptLater && !la.pcOffNow() && la.desktopBuys() && la.pcDown().since == null && la.buyRole("pc", true) == "pc" && la.buyRole("phone", true) == "here"
             // ... and what the relay said goes stale by itself when this phone's line is not heard on (no linesAlive)
             la.takeLines(listOf(line(true)), event = true); la.takeLines(listOf(line(false)), event = true); wa.clock.t += 200_000L
             val stale = !la.pcOffNow()
@@ -3930,7 +3920,7 @@ object CoreTests {
             w.engine.send(Engine.Cmd.Tracker("B0TEST0001", "TrackaLacker", 40.0)); w.engine.step(); w.runFor(Engine.CLOSE_FOR_MS + 30_000L)
             val closeLine = Regex("watched closely for \\d+ s - \\d+ looks at Amazon's offers list \\(a look took 0\\.4 s on average, the longest 0\\.4 s\\)").containsMatchIn(w.engine.lightText())
             val st = World(); st.mode = "solo"; st.amz.peekOn = true
-            val e2 = Engine(st.store, st.amz, st.said, st.clock, { "wifi" }, { false }, { false }, { "solo" }, { null }, deviceState = { "screen off, phone idle" })
+            val e2 = Engine(st.store, st.amz, st.said, st.clock, { "wifi" }, { false }, { false }, { "solo" }, deviceState = { "screen off, phone idle" })
             st.add("B0TEST0002", 50.0, false, stock = false); repeat(400) { e2.step() }
             val state = e2.lightText().contains("Amazon's offers list, screen off, phone idle:") && e2.lightText().contains("the product's page, screen off, phone idle:")
             println("    253: $sheet $parts $closeLine $state | $tx0")
@@ -4182,7 +4172,7 @@ object CoreTests {
             val back = w.engine.listLadder.on() && !w.engine.listLadder.refusedNow() && w.amz.peeks > pk1
             // while it is refused and your PC is running, this phone's own whole-page looks are spaced out; an alert still looks at once
             fun pages(pc: Boolean): Int { val x = World(); x.mode = "phone"; x.amz.peekOn = true; x.batt = 80 to true
-                val e = Engine(x.store, x.amz, x.said, x.clock, { "wifi" }, { false }, { false }, { "phone" }, { null }, battery = { 80 to true }, pcSignals = { pc }, rxBytes = { x.amz.rx })
+                val e = Engine(x.store, x.amz, x.said, x.clock, { "wifi" }, { false }, { false }, { "phone" }, battery = { 80 to true }, pcSignals = { pc }, rxBytes = { x.amz.rx })
                 x.amz.items["B0TEST0001"] = FakeAmazon.Item(false, 99.99, "Magic: The Gathering Test Product B0TEST0001 Collector Booster Box")
                 x.store.add(Product(id = "idB0TEST0001", asin = "B0TEST0001", cap = 50.0, buy = false, watch = true))
                 x.amz.lists["B0TEST0001"] = mapOf("id" to "x", "done" to true, "status" to 200L, "ms" to 300L, "len" to 6000L, "out" to mapOf("ok" to false, "why" to "robot check", "refused" to true))
@@ -4277,18 +4267,17 @@ object CoreTests {
             println("    293: $first $nothing $gained $rest $junk | ${r1.added} ${r2.added}/${r2.already} ${r3.added} ${all.added}")
             first && nothing && gained && rest && junk
         }
-        t("294_the_one_order_lock_is_read_back_from_storage_and_a_lock_that_cannot_be_asked_stops_the_second_phone") {
+        t("294_the_one_order_lock_is_read_back_from_storage_and_every_phone_orders") {
             val A = "B0TEST0001"
             // the lock that was written is the lock that is on the disk
             val w = World(); w.mode = "solo"; w.add(A, 100.0, true, stock = true, price = 89.99)
             w.check(A)
             val bought = w.amz.places == 1 && w.amz.lockSeenAtReply == true && w.store.savedAs(w.p(A).id) { it.attempted && it.purchased }
             val notSaved = !w.store.savedAs("nope") { true } && !w.store.savedAs(w.p(A).id) { !it.attempted }
-            // two phones, the shared lock cannot be asked (the relay does not answer): the phone that is NOT first in line does not
-            // order; the one that is first in line does (a phone on its own is never locked out)
-            fun phone(second: Boolean): World { val x = World(); x.mode = "phone"; x.race = true; x.raceAnswer = null; x.other = second; x.add(A, 100.0, true, stock = true, price = 89.99); x.check(A); return x }
+            // two phones: both order (1.1.21; until 1.1.20 the second one did not when the shared lock could not be asked)
+            fun phone(second: Boolean): World { val x = World(); x.mode = "phone"; x.other = second; x.add(A, 100.0, true, stock = true, price = 89.99); x.check(A); return x }
             val second = phone(true); val firstInLine = phone(false)
-            val held = second.amz.places == 0 && !second.p(A).purchased && second.store.log().any { it.contains("could not be asked") }
+            val held = second.amz.places == 1 && second.p(A).purchased
             val goes = firstInLine.amz.places == 1 && firstInLine.p(A).purchased
             // the cap is lowered between the checkout's start and Place your order: checked again against the cap of that moment
             val w2 = World(); w2.mode = "solo"; w2.add(A, 100.0, true, stock = true, price = 89.99)
@@ -4344,27 +4333,12 @@ object CoreTests {
             println("    295: four=$four failedOnce=$failedOnce quiet=$quiet again=$again once=$once ($pagesFor) text=$text whileOff=$whileOff offAsBefore=$offAsBefore storeRow=$storeRow (${row.st} ${row.price} opens ${w4.amz.storeOpens.size}) | ${w.engine.firstText().takeLast(160)}")
             four && failedOnce && quiet && again && once && text && whileOff && offAsBefore && storeRow
         }
-        t("296_both_buy_the_lock_cannot_be_asked_and_the_pc_is_running_the_pc_orders_the_phone_does_not") {
+        t("296_the_pc_runs_and_buys_too_every_phone_orders_at_once_no_matter_what_the_pc_or_the_relay_says") {
             val A = "B0TEST0001"
-            fun phone(lockReady: Boolean, pcRunning: Boolean, verdict: String? = null): World { val x = World(desk = true); x.mode = "both"
-                x.race = lockReady; x.raceAnswer = null; x.pcSig = pcRunning
-                x.add(A, 100.0, true, stock = true, price = 89.99)
-                if (verdict != null) x.verdicts[A] = verdict to x.clock.t
-                x.check(A); return x }
-            // the lock cannot be asked, the PC is running and says nothing about this product: the PC is the one that orders
-            val a = phone(true, true)
-            val held = a.amz.places == 0 && !a.p(A).purchased && !a.p(A).attempted && a.p(A).status.contains("the PC is the one that orders")
-            // ... the PC is NOT heard: this phone is on its own as far as it can tell - it orders (never locked out)
-            val b = phone(true, false)
-            val alone = b.amz.places == 1 && b.p(A).purchased
-            // ... the PC says its own try failed: this phone orders; the PC bought it: it does not
-            val c = phone(true, true, "failed"); val d = phone(true, true, "bought")
-            val words = c.amz.places == 1 && d.amz.places == 0
-            // the lock is not in use at all (an older PC version in the group): as before - the phone orders after the PC's silence
-            val e = phone(false, true)
-            val asBefore = e.amz.places == 1
-            println("    296: held=$held alone=$alone words=$words asBefore=$asBefore | ${a.p(A).status.take(140)}")
-            held && alone && words && asBefore
+            fun phone(desk: Boolean, pc: Boolean, other: Boolean): Long { val x = World(desk = desk); x.mode = "both"; x.pcSig = pc; x.other = other
+                x.add(A, 100.0, true, stock = true, price = 89.99); val t0 = x.clock.t; x.check(A); return if (x.amz.places == 1 && x.p(A).purchased) x.clock.t - t0 else -1 }
+            val r = listOf(phone(false, false, false), phone(true, true, false), phone(true, true, true), phone(false, false, true), phone(true, false, true))
+            println("    296: $r"); r[0] > 0 && r.all { it == r[0] }
         }
         // ---------------------------------------------------------------------------------------------- 1.1.16
         // (a tester's phone, 2026-12-06, app 1.1.14: 35 products watched WITHOUT a cap - the same 11 announced "in stock" again every
@@ -4572,7 +4546,7 @@ object CoreTests {
             // the close watch of a reported restock: every 6 s for its 3 minutes (the rule of 1.1.9; 1.1.17's "at the accepted pace"
             // was taken back). And a gap that grew under Amazon's robot checks before 1.1.18 (here 20 s) starts again at 10 s, once.
             val c = World(); c.store.writeFile("amz_pace.json", "{\"gap\":20000}")
-            val e = Engine(c.store, c.amz, c.said, c.clock, { "wifi" }, { false }, { false }, { "solo" }, { null }, battery = { 80 to true }, rxBytes = { c.amz.rx })
+            val e = Engine(c.store, c.amz, c.said, c.clock, { "wifi" }, { false }, { false }, { "solo" }, battery = { 80 to true }, rxBytes = { c.amz.rx })
             c.amz.peekOn = true; c.amz.items["B0TEST0001"] = FakeAmazon.Item(false, 99.99, "Magic: The Gathering Test Product B0TEST0001 Collector Booster Box")
             c.store.add(Product(id = "idB0TEST0001", asin = "B0TEST0001", cap = 50.0, buy = true, watch = true))
             var g = 0; var end = c.clock.t + 5 * 60_000L; while (c.clock.t < end && g++ < 100_000) e.step()
@@ -5242,7 +5216,7 @@ object CoreTests {
             println("    329: there=$there back=$back pc=$pc junk=$junk")
             there && back && pc && junk
         }
-        t("330_a_device_decides_for_itself_only_instead_of_pc_is_gone_and_no_restock_is_ordered_twice") {
+        t("330_instead_of_pc_is_gone") {
             val code = LinkCrypto.make(); val (_, sec) = LinkCrypto.parse(code)!!
             val (net, posts) = hub(); val wa = World(); val wb = World()
             val la = Link(wa.store, net, { mapOf("amz" to true, "nm" to "Phone") }) { wa.clock.t }; val lb = Link(wb.store, net, { mapOf("amz" to true, "nm" to "Tablet") }) { wb.clock.t }
@@ -5251,18 +5225,96 @@ object CoreTests {
             val read = Settings.fromMap(mapOf("buyMode" to "phone", "buyModeAt" to 5L, "modeV" to 2)).buyMode == "both"
             // told by a linked PC or another device of an older version: taken as "both"
             val me = la.devices("Phone").first { it.me }.id; wa.store.setSettings { it.copy(buyMode = "pc", buyModeAt = wa.clock.t - 60_000) }
-            wa.clock.t += 5_000; wb.clock.t = wa.clock.t
+            la.touched(); la.cycle(); lb.cycle(); wa.clock.t += 5_000; wb.clock.t = wa.clock.t
             lb.setFor(me, "phone", true); la.cycle()
             val told = wa.store.settings().buyMode == "both"
             // an older tablet that still says "phone" is shown as buying, and does not stop this phone or the PC
             posts.add(LinkCrypto.seal(sec, MiniJson.write(mapOf("v" to 1, "d" to "p-old", "r" to "phone", "at" to wa.clock.t / 1000.0, "amz" to true, "nm" to "Old tablet", "bm" to "phone", "items" to emptyList<Any>()))))
             posts.add(LinkCrypto.seal(sec, MiniJson.write(mapOf("v" to 1, "d" to "d-x", "r" to "desktop", "at" to wa.clock.t / 1000.0, "amz" to true, "items" to emptyList<Any>()))))
             wa.clock.t += 60_000; la.cycle()
-            val shown = la.devices("Phone").first { it.id == "p-old" }.mode == "both" && la.desktopBuys() && !la.pcHanded() && la.buyRole("both", true, true) == "here"
-            // with the shared lock: whoever is told "no" orders nothing
-            val x = World(desk = true); x.mode = "both"; x.race = true; x.raceAnswer = false; x.add("B0TEST0330", 120.0, true); x.check("B0TEST0330"); val lost = x.amz.places == 0
-            val y = World(desk = true); y.mode = "both"; y.race = true; y.raceAnswer = true; y.add("B0TEST0331", 120.0, true); y.check("B0TEST0331"); val won = y.amz.places == 1
-            println("    330: read=$read told=$told shown=$shown lost=$lost won=$won"); read && told && shown && lost && won
+            val shown = la.devices("Phone").first { it.id == "p-old" }.mode == "both" && la.desktopBuys() && !la.pcHanded() && la.buyRole("both", true) == "here"
+            println("    330: read=$read told=$told shown=$shown"); read && told && shown
+        }
+        // ---- 1.1.21 (the full review of 2026-12-28; the Hobbit restock of that morning: 12 times for sale in 5 minutes, 10 checkouts, all "sold out")
+        t("332_sold_out_at_the_checkout_while_the_page_shows_it_for_sale_is_pressed_again_at_once_and_a_checkout_is_never_a_buy_off") {
+            val A = "B0TEST0001"
+            val w = World(); w.mode = "both"; w.add(A, 120.0, true); w.amz.placeFail = 12
+            val t0 = w.clock.t; w.check(A); val ms = w.clock.t - t0
+            val got = w.amz.begins == 13 && w.p(A).purchased && w.said.needYou.none { it.startsWith("Checkout is not finishing") } && ms < 13 * 8_000L
+            // never without end: 60 times in a row at most, then the ordinary looks go on - and nothing waits because of it
+            val x = World(); x.mode = "both"; x.add(A, 120.0, true); x.amz.placeFail = 999; x.check(A)
+            val bounded = x.amz.begins == 1 + Engine.AGAIN_MAX && x.p(A).lockedUntil <= x.clock.t && !x.p(A).attempted
+            // the page does not show it any more: it stops at once
+            val y = World(); y.mode = "both"; y.add(A, 120.0, true); y.amz.placeFail = 999; var n = 0
+            y.store.onChange = { if (y.amz.begins >= 4 && n++ == 0) y.amz.items[A]!!.stock = false }; y.check(A)
+            val stops = y.amz.begins in 4..5
+            // Buy is switched off meanwhile: it stops at once
+            val z = World(); z.mode = "both"; z.add(A, 120.0, true); z.amz.placeFail = 999
+            z.store.onChange = { if (z.amz.begins >= 3 && z.p(A).buy) z.store.update(z.p(A).id) { it.copy(buy = false) } }; z.check(A)
+            val off = z.amz.begins in 3..4
+            // while a checkout runs here, the PC and the other devices are told "Buy on" - until 1.1.20 "off", which ended THEIR checkouts
+            val code = LinkCrypto.make(); val (_, sec) = LinkCrypto.parse(code)!!; val (net, posts) = hub(); val v = World(); v.add(A, 120.0, true)
+            val l = Link(v.store, net, { mapOf("amz" to true, "nm" to "Phone") }) { v.clock.t }; l.connect(code); l.cycle()
+            v.store.update(v.p(A).id) { it.copy(inProgress = true) }; l.touched(); l.cycle()
+            fun said() = posts.mapNotNull { MiniJson.obj(LinkCrypto.unseal(sec, it) ?: "") }.last()["items"].asList().mapNotNull { it.asMap() }.first { it["a"] == A }["b"]
+            val during = said() == true; v.store.update(v.p(A).id) { it.copy(attempted = true) }; l.touched(); l.cycle(); val pressed = said() == true
+            v.store.update(v.p(A).id) { it.copy(inProgress = false, purchased = true, buy = false) }; l.touched(); l.cycle(); val after = said() == false
+            println("    332: got=$got (${w.amz.begins} tries in $ms ms) bounded=$bounded (${x.amz.begins}) stops=$stops (${y.amz.begins}) off=$off (${z.amz.begins}) during=$during pressed=$pressed after=$after")
+            got && bounded && stops && off && during && pressed && after
+        }
+        t("333_the_pcs_signal_is_taken_by_every_phone_that_buys_the_quick_question_first_and_a_restock_is_watched_closely_also_when_amazon_refuses_the_quick_look") {
+            val H = "B0GXC89N66"
+            fun phone(other: Boolean): Dual { val x = Dual(mode = "both"); x.add(H, 485.0, true, stock = false, price = 455.88); x.w.other = other; x.w.amz.lists[H] = offersO(Triple("Amazon.com", 455.88, OID)); x.pub.lists[H] = robot()
+                x.w.amz.directItems[H] = FakeAmazon.Item(true, 455.88, "x"); x.w.amz.items[H]!!.stock = true; return x }
+            val a = phone(false); a.e.send(Engine.Cmd.Go(H)); val p0 = a.w.amz.peeks; val t0 = a.w.clock.t; a.run(20_000L)
+            val signal = a.w.p(H).purchased && a.w.amz.peeks > p0 && a.w.store.purchases().first().at - t0 < 12_000L
+            // refused by Amazon's quick look (as both of the owner's devices were): the box comes back for 10 or 20 s some time in the 3 minutes after an alert
+            var got = 0; var n = 0; var asks = 0
+            for (d in 20..165 step 15) for (len in intArrayOf(10, 20)) {
+                val x = Dual(mode = "solo"); x.pub.lists[H] = robot(); x.w.amz.lists[H] = offersO(Triple("NNU Store", 679.43, "x".repeat(40))); x.add(H, 485.0, true, stock = false, price = 455.88)
+                x.run(10 * 60_000L); val q0 = x.w.amz.peeks
+                x.e.send(Engine.Cmd.Tracker(H, "TrackaLacker", 455.88)); x.run(d * 1000L)
+                x.w.amz.lists[H] = offersO(Triple("Amazon.com", 455.88, OID), Triple("NNU Store", 679.43, "x".repeat(40))); x.w.amz.items[H]!!.stock = true; x.pub.items[H]!!.stock = true
+                x.w.amz.directItems[H] = FakeAmazon.Item(true, 455.88, "x")
+                x.run(len * 1000L); if (x.w.p(H).purchased) got++; n++; asks += x.w.amz.peeks - q0
+            }
+            println("    333: signal=$signal, came back after an alert: bought $got of $n, small questions each ${asks / n}")
+            signal && got == n && asks / n < 60
+        }
+        t("334_signing_in_at_a_store_switches_buying_there_on_unless_you_switched_that_store_off") {
+            val A = "B0TEST0001"
+            fun world(f: (World) -> Unit = {}): Pair<World, FakeShop> { val w = World(); w.batt = 80 to true; w.mode = "both"
+                val sh = w.atStore(A, "target", 100.0, buy = true, price = 89.99, stock = false, storeOn = false); w.engine.signChecksOn = true; f(w); return w to sh }
+            val (w, sh) = world(); sh.signedIn = true; w.engine.send(Engine.Cmd.StoreOpened("target")); w.runFor(3 * 60_000L)      // (you used the store's window in the app)
+            val on = "target" in w.store.settings().storeBuy && w.store.log().any { it.contains("Buying at Target is on: you are signed in there") }
+            sh.items.values.first().stock = true; w.runFor(20 * 60_000L); val bought = sh.places == 1
+            val (x, sx) = world { it.store.setSettings { s -> s.copy(storeOff = listOf("target")) } }; sx.signedIn = true; x.engine.send(Engine.Cmd.StoreOpened("target")); x.runFor(3 * 60_000L)
+            val stays = "target" !in x.store.settings().storeBuy
+            val (y, sy) = world(); sy.signedIn = false; y.engine.send(Engine.Cmd.StoreOpened("target")); y.runFor(3 * 60_000L)
+            val not = "target" !in y.store.settings().storeBuy
+            val kept = Settings.fromMap(MiniJson.obj(MiniJson.write(Settings(storeOff = listOf("walmart")).toMap()))!!).storeOff == listOf("walmart")
+            println("    334: on=$on bought=$bought stays=$stays not=$not kept=$kept"); on && bought && stays && not && kept
+        }
+        t("335_the_likely_hours_are_learnt_from_the_restocks_and_used_only_when_they_are_clear_the_pcs_go_first") {
+            val z = java.util.TimeZone.getTimeZone("America/Los_Angeles"); val day = 86_400_000L; val now = 1_798_500_000_000L; val rnd = java.util.Random(5)
+            val c = java.util.Calendar.getInstance(z); c.timeInMillis = now; c.set(java.util.Calendar.HOUR_OF_DAY, 0); c.set(java.util.Calendar.MINUTE, 0); val mid = c.timeInMillis
+            fun fill(share: Double, n: Int = 70): RestockTimes { val r = RestockTimes({ null }, { }, { z }); val l = ArrayList<Long>()
+                repeat(n) { val h = if (rnd.nextDouble() < share) 9.25 + rnd.nextDouble() * 5 else rnd.nextDouble() * 24; l += mid - (1 + rnd.nextInt(33)) * day + (h * 3_600_000).toLong() }
+                l.sorted().forEach { r.note("B0GXC89N66", it) }; return r }
+            val a = fill(0.6); val noon = mid + 12 * 3_600_000L; val night = mid + 3 * 3_600_000L
+            val learnt = a.likely(noon) && !a.likely(night) && a.recent("B0GXC89N66", mid) && !a.recent("B0OTHER001", mid)
+            val chance = (1..30).count { fill(0.0).let { r -> (0..23).any { h -> r.likely(mid + h * 3_600_000L) } } } <= 5
+            val few = !fill(0.9, 15).likely(noon)
+            // the PC's window (hours in UTC: 17:15 for 5 hours = 9:15 here), kept across a restart, for 14 days
+            var f: String? = null; val p = RestockTimes({ f }, { f = it }, { z }); p.fromPc(17.25, 5.0, mid)
+            val q = RestockTimes({ f }, { f = it }, { z }); val pc = q.likely(noon) && !q.likely(night) && !q.likely(noon + 15 * day)
+            // a product set to Buy that restocked lately is looked at twice as often then - the others as often as before
+            fun looks(likely: Boolean): Pair<Int, Int> { val w = World(); w.mode = "solo"; w.batt = 80 to true; w.amz.peekOn = true; w.add("B0TEST0001", 50.0, true, stock = false); w.add("B0TEST0002", 50.0, true, stock = false)
+                w.engine.restocks.note("B0TEST0001", w.clock.t); val h = (w.clock.t % day) / 3_600_000.0; w.engine.restocks.fromPc(if (likely) h else (h + 8) % 24, 5.0, w.clock.t); w.runFor(60 * 60_000L)
+                return w.amz.peeked.count { it.first.contains("B0TEST0001") } to w.amz.peeked.count { it.first.contains("B0TEST0002") } }
+            val on = looks(true); val off = looks(false)
+            println("    335: learnt=$learnt chance=$chance few=$few pc=$pc on=$on off=$off | ${a.text({ "Hobbit" }, mid).lines().last()}")
+            learnt && chance && few && pc && on.first >= off.first * 17 / 10 && on.second >= off.second - 2
         }
         t("331_discord_is_offered_with_its_switch_off_and_restalkers_own_posts_do_not_go_round") {
             val T = TrackerApps

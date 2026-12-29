@@ -76,6 +76,13 @@ object LinkSim {
             "presence" -> println(link.takePresence(a.chunked(2).map { it[0] to it[1].toDouble() }))
             "devices" -> println(MiniJson.write(link.devices("Sim phone").map { linkedMapOf("id" to it.id, "pc" to it.pc, "me" to it.me, "name" to it.name, "mode" to it.mode,
                 "failover" to it.failover, "agoS" to it.agoS, "vn" to it.vn, "syncAgoS" to it.syncAgoS) }))
+            // 1.1.21: who buys (one switch per device, set from any), and the news about a store's shared cart
+            "setwho" -> println(link.setWho(a[0].let { if (it == "me") "" else it }, a[1] == "1"))
+            "whoall" -> println(link.setWhoAll(a[0]))
+            "news" -> println(link.tellNews(a[0], a[1], a[2], a.getOrElse(3) { "1" }.toInt()))
+            "gofast" -> { val (ch, sec, dev) = link.goTarget()!!; net.get("https://ntfy.sh/$ch/json?poll=1&since=all").lines().mapNotNull { MiniJson.obj(it) }.mapNotNull { m -> MiniJson.obj(LinkCrypto.unseal(sec, m["message"].asStr()) ?: "") }
+                .filter { it["d"].asStr() != dev && it.containsKey("news") }.forEach { println(MiniJson.write(it["news"].asMap()!!)) } }
+            "buyers" -> println("${link.buyers()} ${link.buyRole(store.settings().buyMode, store.settings().failover)}")
             "mode" -> println(store.settings().buyMode + " " + store.settings().failover)
             "state" -> println(link.state().second + " | behind " + link.pcSyncBehindS())
             "unlink" -> { link.unlink(); println("ok") }

@@ -107,7 +107,7 @@ with sync_playwright() as pw:
     t = time.time()
     while time.time() - t < 60 and any(w.ctx is None for w in ws): d.wait_for_timeout(200)
     def run(engine=True, others=2, secs=90, price=455.88, cap=460.0, **kw):
-        reset(**kw); results.clear(); steps.clear(); state["e"] = {}; multibuy._claimed.clear()
+        reset(**kw); results.clear(); steps.clear(); state["e"] = {}; multibuy.unlock("t1"); multibuy._claimed.clear()
         ev("""async ([k, u, n, s, cap]) => { await chrome.storage.local.remove('bb:' + k); RestalkerShops.cartUnlock('bestbuy', RestalkerShops.cartHolder && RestalkerShops.cartHolder('bestbuy'));
           await RestalkerBestBuy.command({type: 'BB_SET', key: k, url: u, name: n, sku: s, cap, tokens: ['hobbit', 'collector booster box'], group: 'g1'}); await RestalkerBestBuy.command({type: 'BB_GLOBAL', live: true}); return await RestalkerBestBuy.command({type: 'BB_ARM', key: k}); }""",
            ["t1", URL, NAME, SKU, cap])

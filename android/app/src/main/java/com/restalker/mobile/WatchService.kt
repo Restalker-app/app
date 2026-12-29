@@ -37,8 +37,15 @@ class WatchService : Service() {
         Thread({ try { if (Relay.startup(RkApp.store()) > 0) RkApp.changed() } catch (e: Throwable) { } }, "restalker-startup").start()
         // (2.12: a notice you swiped away stays away - 2.0-2.11 showed it again whenever watching started)
         val n = Notifier.ongoing(this)
-        ServiceCompat.startForeground(this, Notifier.ONGOING_ID, n,
-            if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0)
+        try {
+            ServiceCompat.startForeground(this, Notifier.ONGOING_ID, n,
+                if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0)
+        } catch (e: Throwable) {
+            refused = true
+            RkApp.store().log("! Android closed the app and does not let it watch again by itself - tap the message to go on. (Settings, Watching: Allow keeps it running.)")
+            try { Notifier.pcSilent(this, "Restalker stopped watching", "Android closed it. Tap to watch again.") } catch (e2: Throwable) { }
+            stopSelf(); return
+        }
         instance = this
         web = AmazonWeb(this); web.create()
         storeWeb = AmazonWeb(this); storeWeb.create()
@@ -64,7 +71,7 @@ class WatchService : Service() {
         engine = Engine(store, web, notifier, network = { netKind(this) }, desktopBuys = { DeskLink.get().desktopBuys() }, pcWatches = { DeskLink.get().pcWatchesNow() }, battery = { battery(this) },
             otherPhoneBuys = { DeskLink.get().otherPhoneBuys() },
             buyerMode = { if (DeskLink.get().linked()) RkApp.store().settings().buyMode else "solo" },     // (not linked: this phone buys)
-            pcVerdict = { a -> GoListener.verdict(a) }, failover = { RkApp.store().settings().failover }, pcHanded = { DeskLink.get().pcHanded() },
+            failover = { RkApp.store().settings().failover }, pcHanded = { DeskLink.get().pcHanded() },
             // (1.1.19: a price far out of the product's own range is not shared - core PriceSense)
             onSighting = { a, pr -> if (!(try { RkApp.store().products().firstOrNull { it.asin == a }?.let { com.restalker.mobile.core.PriceSense.outFor(it.copy(price = null), pr) } ?: false } catch (e: Exception) { false })) CrowdNet.share(a, pr) },                    // 2.6: the Restalker crowd hears this phone's sightings
             onStoreSighting = { a, st, pr -> if (!(try { RkApp.store().products().firstOrNull { it.asin == a }?.let { com.restalker.mobile.core.PriceSense.outFor(it, pr, com.restalker.mobile.core.Stores.ofName(st)?.key) } ?: false } catch (e: Exception) { false })) CrowdNet.share(a, pr, st) },       // 1.1.11: ... and the ones at the other stores
@@ -73,8 +80,9 @@ class WatchService : Service() {
             deviceState = { deviceState(this) },                                // 1.1.10: screen on / off for the look times in the report
             master = { DeskLink.master() }, boughtOf = { p -> DeskLink.boughtOf(p) },
             rxBytes = { android.net.TrafficStats.getUidRxBytes(android.os.Process.myUid()) },      // 2.14: Data by activity (diagnostics)
-            // 2.15: the race to checkout between your devices (the shared lock on the relay; only when every linked device knows it)
-            raceOn = { Relay.enabled && DeskLink.get().raceReady() }, raceLock = { a -> Relay.lock(a) }, raceRelease = { a, r -> Relay.release(a, r) },
+            // 1.1.21: your devices share one cart at a store - they tell each other what they do with it, the moment they do it
+            cartNews = { what, st, a, n -> Thread({ try { DeskLink.get().tellNews(what, st, a, n) } catch (e: Exception) { } }, "cart-news").start() },
+            buyers = { DeskLink.get().buyers() },
             storePageIn = watchWeb ?: storeWeb, peekPageIn = peekWeb, watchPageIn = watchWeb, storeBuyPageIn = if (watchWeb != null) storeWeb else null,
             renewWatch = { val ok = try { com.restalker.mobile.web.WatchProfile.renew() } catch (e: Throwable) { false }
                 if (ok) try { RkApp.store().writeFile("watch_identity.txt", com.restalker.mobile.web.WatchProfile.counter().toString()); peekWeb.face("tablet") } catch (e: Throwable) { }
@@ -124,7 +132,9 @@ class WatchService : Service() {
         }, 20_000)
     }
 
+    private var refused = false
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (refused) return START_NOT_STICKY
         when (intent?.action) {
             ACT_CMD -> {
                 val id = intent.getStringExtra("id") ?: ""
@@ -146,6 +156,7 @@ class WatchService : Service() {
     }
 
     override fun onDestroy() {
+        if (refused) { super.onDestroy(); return }
         instance = null
         try { StandbyAlarm.cancel(this) } catch (e: Exception) { }
         tick.removeCallbacksAndMessages(null)

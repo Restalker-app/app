@@ -33,6 +33,7 @@ android {
             // The test builds (debug, playDebug) stay unpacked; the packed store file itself is started on a test phone and gets
             // 2500 random taps (ci/phone.sh, the Google Play edition's job).
             isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             // 1.1.12 (Play Console, 2026-12-01: "This App Bundle contains native code, and you've not uploaded debug symbols"): the
             // symbol table of the native parts (they come with the libraries the app uses) goes into the bundle, so a crash in them

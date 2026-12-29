@@ -214,6 +214,20 @@ if [ "$EDITION" = "play" ] && up; then
   if [ -s store/restalker-background-watching.mp4 ] && grep -q "^OK (1 test)" instrument_demo.txt; then echo "store film: recorded ($(stat -c %s store/restalker-background-watching.mp4) bytes)"
   else echo "STORE FILM NOT RECORDED"; cat screenrecord.txt 2>/dev/null | head -5; fi
   adb shell am force-stop $P 2>/dev/null || true
+  # 1.1.21 (Google Play, from April 2027: three pictures of a folding phone - its inner screen 1:1 and 4:3, its outer screen 10:16 -
+  # plus two of an ordinary one): the same pictures' test on screens of those shapes. Never fails the job.
+  echo "=== the folding phone's pictures"
+  for f in "1x1 1920x1920 360 store_1_watch" "4x3 2048x1536 340 store_3_product" "outer 1080x1728 420 store_2_list"; do
+    set -- $f
+    adb shell wm size $2; adb shell wm density $3; sleep 6; up || break
+    adb shell dumpsys deviceidle whitelist +$P >/dev/null 2>&1 || true
+    timeout 240 adb shell am instrument -w -r -e debug false -e demo 1 -e shotTag _$1 -e class $P.ScreenTests#z98_store_shots $P.test/androidx.test.runner.AndroidJUnitRunner > instrument_fold.txt 2>&1
+    adb shell dumpsys deviceidle whitelist -$P >/dev/null 2>&1 || true
+    adb exec-out run-as $P cat files/shots/$4_$1.png > store/restalker-fold-$1.png 2>/dev/null
+    if [ "$(identify -format '%wx%h' store/restalker-fold-$1.png 2>/dev/null)" = "$2" ]; then echo "fold picture $1: OK ($2)"; echo "=== FOLD $1 $(convert store/restalker-fold-$1.png -quality 82 jpg:- | base64 -w0)"
+    else echo "FOLD PICTURE $1 NOT TAKEN"; rm -f store/restalker-fold-$1.png; grep -E "^OK|FAILURES" instrument_fold.txt; fi
+  done
+  adb shell wm size reset; adb shell wm density reset; sleep 6; up || true
 fi
 # (last: changing the screen size has made the virtual phone drop off afterwards - nothing after this needs it)
 echo "=== big text, small screen"
