@@ -130,7 +130,7 @@ for page in ("page_old.html", "page_new.html"):
     subprocess.Popen([C] + NF + ["--new-window", "--start-maximized", "http://localhost:8001/"]); time.sleep(8); P(" only the tab:", live(), rw())
     subprocess.Popen(f'cmd /c start "" "{C}" --app=http://localhost:8001/'); time.sleep(8); P(" own window opened -> who is live:", live(), rw())
     app = lambda: [w for w in rw() if "Google Chrome" not in w[1]]; tab = lambda: [w for w in rw() if "Google Chrome" in w[1]]
-    if page == "page_old.html": P(" pin it, as v175 is:", pin("Chrome.localhost")); P("   pins:", *links(), sep="\n     "); show_bar("pinned")
+    if page == "page_old.html": P(" pin it, as v175 is:", pin("Chrome.localhost")); P("   pins:", *["\n     " + repr(x) for x in links()]); show_bar("pinned")
     t = tab(); u.keybd_event(0x12, 0, 0, 0); u.ShowWindow(t[0][0], 3); u.SetForegroundWindow(t[0][0]); u.keybd_event(0x12, 0, 2, 0); time.sleep(6)
     P(" the old tab only LOOKED at (it covers the own window) -> who is live:", live(), rw())
     a = app()
