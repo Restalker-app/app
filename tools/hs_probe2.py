@@ -11,9 +11,10 @@ import push_listener as pl
 T0 = time.time()
 def say(*a): print(f"[{time.time()-T0:6.1f}]", *a, flush=True)
 OLD = subprocess.Popen
-def popen(args, *a, **k):
-    if isinstance(args, list) and any("--rk-store=alerts" in str(x) for x in args): args = args[:-1] + ["--proxy-server=127.0.0.1:8899", "--ignore-certificate-errors"] + args[-1:]
-    return OLD(args, *a, **k)
+class popen(OLD):
+    def __init__(self, args, *a, **k):
+        if isinstance(args, list) and any("--rk-store=alerts" in str(x) for x in args): args = args[:-1] + ["--proxy-server=127.0.0.1:8899", "--ignore-certificate-errors"] + args[-1:]
+        super().__init__(args, *a, **k)
 subprocess.Popen = popen
 from playwright.sync_api import sync_playwright
 hs = next(dict(t) for t in pl.BUILTIN if t["id"] == "hotstock")
