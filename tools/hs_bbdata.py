@@ -10,8 +10,9 @@ with sync_playwright() as pw:
     ask = lambda u: pg.evaluate("async u => { const r = await fetch(u, {credentials:'include', cache:'no-store'}); return [r.status, await r.text()] }", u)
     st, t = ask(O + "/api/3.0/priceBlocks?skus=" + ",".join(S)); a = sd.parse_bestbuy_blocks(t); print("ROW price blocks", st, len(t), flush=True)
     try:
-        import importlib.util
-        u = json.loads(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "cand", "bs_url.json")).read())["u"].replace("SKUS", ",".join(S)); st2, t2 = ask(u); b = sd.parse_bestbuy_blocks(t2); print("ROW button states", st2, len(t2), t2[:200].replace("\n", " "), flush=True)
+        import urllib.parse as _up
+        path = [["shop", "buttonstate", "v5", "item", "skus", [int(x) for x in S], "conditions", "NONE", "destinationZipCode", "10001", "storeId", "", "context", "cyp", "addAll", "false"]]
+        u = O + "/api/tcfb/model.json?paths=" + _up.quote(json.dumps(path, separators=(",", ":"))) + "&method=get"; st2, t2 = ask(u); b = sd.parse_bestbuy_blocks(t2); print("ROW button states", st2, len(t2), t2[:200].replace("\n", " "), flush=True)
     except Exception as e: b = {}; print("ROW button states failed", str(e)[:200])
     for k, n in S.items():
         i = t.find(k); print("ROW", k, f"{n:20s}", "price data:", a.get(k), "| button data:", b.get(k), "| raw:", t[i-20:i+110].replace("\n", " ") if k not in a else "", flush=True)
