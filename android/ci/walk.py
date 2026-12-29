@@ -38,10 +38,10 @@ def clear():       # first-start questions
 def saved():
     """the products as the app itself has them saved on the phone (the test phone allows looking into its files)"""
     import json
-    sh('root',20); time.sleep(4); sh('wait-for-device',60); time.sleep(1); out={}; names=sh(f'shell ls /data/data/{PK}/files').split()
+    sh('root',20); time.sleep(4); sh('wait-for-device',60); time.sleep(1); out={}; names=sh(f'shell ls /data/data/{PK}/files/rk').split()
     for f in names:
         if not f.endswith('.json'): continue
-        try: j=json.loads(sh(f'shell cat /data/data/{PK}/files/{f}',30))
+        try: j=json.loads(sh(f'shell cat /data/data/{PK}/files/rk/{f}',30))
         except Exception: continue
         def walk(o):
             if isinstance(o,dict):
