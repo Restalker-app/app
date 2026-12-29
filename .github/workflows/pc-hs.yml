@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        cmd: ["hs_cand.py prog releases\\restalker_v176_update.zip"]
+        cmd: ["hs_cand.py prog releases\\pc_test.zip"]
     runs-on: windows-2025
     timeout-minutes: 45
     steps:
