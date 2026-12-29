@@ -12,8 +12,8 @@ jobs:
       - uses: actions/checkout@v4
       - shell: cmd
         run: |
-          py -m pip install --quiet --disable-pip-version-check flask pyyaml requests beautifulsoup4 playwright psutil pillow
+          py -m pip install --quiet --disable-pip-version-check flask pyyaml requests beautifulsoup4 playwright psutil pillow mitmproxy
           echo 127.0.0.1 restalker-relay.restalker.workers.dev >> %SystemRoot%\System32\drivers\etc\hosts
           echo 127.0.0.1 ntfy.sh >> %SystemRoot%\System32\drivers\etc\hosts
-          py -u tools\hs_probe.py "%RUNNER_TEMP%\hs" releases\pc_test.zip
+          py -u tools\hs_probe2.py "%RUNNER_TEMP%\hs" releases\pc_test.zip
           exit /b 0
