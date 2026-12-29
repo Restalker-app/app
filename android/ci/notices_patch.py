@@ -34,3 +34,12 @@ else:
     sub('build.gradle.kts','version "8.7.3"','version "9.0.1"'); s=open('build.gradle.kts').read(); open('build.gradle.kts','w').write(s.replace('2.0.21','2.2.21'))
     g+='android.builtInKotlin=false\nandroid.newDsl=false\n'
 open('gradle.properties','w').write(g)
+
+# 4) turning, folding or splitting the screen no longer rebuilds the page (Google Play, April 2027: what is typed, open and scrolled stays)
+if v=='fix10':
+    s=open(M+'AndroidManifest.xml').read()
+    ALL='orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|layoutDirection'
+    a='android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"'; assert s.count(a)==1
+    s=s.replace(a,'android:configChanges="%s"'%ALL)
+    b='android:theme="@style/Rk"'; assert s.count(b)==1
+    s=s.replace(b,b+'\n            android:configChanges="%s"'%ALL); open(M+'AndroidManifest.xml','w').write(s)

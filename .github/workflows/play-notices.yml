@@ -1,6 +1,6 @@
 # TEST BRANCH ONLY. No keys (test signature), nothing is published.
 name: play-notices
-on: { push: { branches: ["test-play-notices"] } }
+on: { workflow_dispatch: {} }
 permissions: { contents: read }
 jobs:
   build:
