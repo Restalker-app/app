@@ -1,24 +1,21 @@
-name: Taskbar on Windows (test branch only)
+name: v176 on Windows (test branch only)
 on:
   push:
     branches: [test-tray177]
-    paths: ["tools/tray_probe2.py", ".github/workflows/pc-tray.yml"]
 permissions:
   contents: read
 jobs:
-  tray:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-2025]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+  v176:
+    runs-on: windows-2025
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - shell: cmd
         run: |
-          python -V
-          python -m pip install --quiet --disable-pip-version-check psutil pillow comtypes uiautomation websocket-client
-          python -u tools\tray_probe2.py "%RUNNER_TEMP%\t"
-          echo ended %ERRORLEVEL%
+          py -m pip install --quiet --disable-pip-version-check flask pyyaml requests beautifulsoup4 playwright psutil pillow comtypes uiautomation websocket-client
+          py -m playwright install chromium firefox
+          echo 127.0.0.1 restalker-relay.restalker.workers.dev >> %SystemRoot%\System32\drivers\etc\hosts
+          echo 127.0.0.1 ntfy.sh >> %SystemRoot%\System32\drivers\etc\hosts
+          py -u tools\pc_win_v176_test.py "%RUNNER_TEMP%\rk" releases\pc_test.zip
+          echo test ended with %ERRORLEVEL%
           exit /b 0
