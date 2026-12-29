@@ -1,0 +1,28 @@
+<!doctype html><title>Restalker v175</title><link rel=icon href=/i.png><body>live<script>let programClosed = false;
+// v125 (owner 2026-11-16: "The V124 opened 2 windows when it updated so there were two instances of the UI on separate tabs"): a tab
+// in the background is slowed down by the browser and may come back after the program already opened a new one. Each Restalker tab says
+// "here" to the others; a HIDDEN tab that hears from a VISIBLE one steps aside (it stops and says "open in another tab"); it comes back
+// to life when you look at it again (and the other then steps aside).
+let tabAside = false;
+const OWN = !!(window.matchMedia && matchMedia('(display-mode: standalone), (display-mode: minimal-ui)').matches);      // v175: Restalker's own window (Close can close it)
+(function () {
+  try {
+    const id = Math.random().toString(36).slice(2), bc = new BroadcastChannel('restalker-page' + location.pathname);
+    const say = t => bc.postMessage({t: t, id: id, visible: !document.hidden, own: OWN});
+    bc.onmessage = ev => {
+      const m = ev.data || {};
+      if (!m.id || m.id === id) return;
+      if (m.t === 'hi' && !tabAside) say('here');
+      if (!tabAside && ((m.visible && document.hidden) || (m.own && !OWN && m.t === 'hi'))) {       // (v175: its own window has just opened: the tab steps aside)
+        tabAside = true; programClosed = true;
+        document.title = 'Restalker (open in another window)';
+        document.body.innerHTML = '<div style="font:16px system-ui;padding:40px;color:#24292f">Restalker is open in another window. ' +
+          'You can close this one.<br><br><a href="#" onclick="location.reload();return false">Use this tab instead</a></div>';
+      }
+    };
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (tabAside) location.reload(); else say('hi'); } });
+    say('hi');
+  } catch (e) {}
+})();
+
+setInterval(()=>{ if(!programClosed) fetch('/poll?own='+(OWN?1:0)) },700);window.addEventListener('pagehide',()=>{ if(tabAside) return; navigator.sendBeacon('/closed','') });</script>

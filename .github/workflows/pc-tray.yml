@@ -2,7 +2,7 @@ name: Taskbar on Windows (test branch only)
 on:
   push:
     branches: [test-tray177]
-    paths: ["tools/tray_probe.py", ".github/workflows/pc-tray.yml"]
+    paths: ["tools/tray_probe2.py", ".github/workflows/pc-tray.yml"]
 permissions:
   contents: read
 jobs:
@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, windows-11-arm]
+        os: [windows-2025]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
@@ -19,6 +19,6 @@ jobs:
         run: |
           python -V
           python -m pip install --quiet --disable-pip-version-check psutil pillow comtypes uiautomation websocket-client
-          python -u tools\tray_probe.py "%RUNNER_TEMP%\t"
+          python -u tools\tray_probe2.py "%RUNNER_TEMP%\t"
           echo ended %ERRORLEVEL%
           exit /b 0
