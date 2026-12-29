@@ -2,13 +2,41 @@
 
 Every version that was released to everyone, newest first, and what changed in it. (Test versions that only the owner's devices ran are not listed on their own: their changes are under the version that first brought them to everyone.)
 
-## Restalker for Windows (PC) - v174
+## Restalker for Windows (PC) - v175
 
-v174: the buttons that close and restart Restalker work also when the program hangs - a small helper beside it does that and closes the black windows. Best Buy: the product is put in the cart at the first sight of a restock, with proof that it is the only one, instead of waiting for the page. All buying browsers start at the same moment, for every store and source. Two Firefox buying browsers were counted wrong and took gigabytes of memory: found, limited, restarted. Newer sets are checked more often than old ones; a product that restocks at your price gets full checks for 24 hours. New: favorites, Move to set, a line of its own for a second page of a product, a product window with the price history, watch hours, Snooze 3 h, a button back to the top. TrackaLacker and HotStock alerts are signed up for by the program itself. Fewer problem reports: one when it starts, one a day, one when it is over.
+v175: every device that is set to buy checks out at the same moment - this PC, phones and tablets; none waits for another or can stop it. Phone (top right) shows who buys: All devices, Phones only, PC only, or a switch for each, set from any device. Sold out at Amazon's checkout while the page still shows it for sale: pressed again at once, for as long as it is shown. Products set to Buy are looked at up to three times as often in their likely restock hours and for two hours after a restock. At a store your devices share one cart; a second piece in it no longer stops the order. Trackers: press a tracker's name to open it, to sign in or change its notifications. HotStock repairs a stuck sign-up by itself. An alert when Amazon sells a product by invitation. Restalker opens in its own window, and Close closes it; Start again works hours later too. A buying browser that closed is opened again within seconds. A renamed helper browser that took up to 18 GB of memory is limited. Best Buy products that were never read are read by their number. Activity: one plain line per restock and per purchase. Product photos come straight from the stores.
 
 The PC program updates itself; its title bar shows the version that is running.
 
 ## Restalker Mobile (Android)
+
+### 1.1.21 (2026-12-28)
+
+- Alerts to purchases: when TrackaLacker or another tracker alerts and Amazon already offers it to your account at or under your
+  cap, the app orders straight from that offer - it no longer waits for the slow product page first.
+- Checks come back to speed by themselves: after Amazon slowed the app down it returned to its normal pace one small step a day.
+  Now it returns after half an hour without a refusal.
+- Newer sets are checked more often than old ones. A product that restocks at your price gets full checks again for 24 hours.
+- Favorites: tap the heart on a product. The Favorites view shows only those.
+- Move to set: on a product's page and when adding one. Hearts and sets are the same on every linked device and the PC.
+- A button takes you back to the top of the list.
+- Best Buy: the central products carry Best Buy's own product number, so their pages can be read there.
+- Sharing the app opens its page in Google Play.
+- Who buys: every device that is set to buy checks out at the same moment - none waits for another or can stop it, so more than
+  one can get through. Settings, Linked devices: All devices, Phones only, PC only, or a switch for each one, the PC too. You can
+  set all of them from any device. Nobody buying is fine too.
+- Your PC's restock signals reach every phone and tablet that buys, not only one of them.
+- "Sold out" at Amazon's checkout while the page still shows it for sale: the app presses again at once, as long as it is shown.
+- After a restock the product is watched closely for a few minutes, also while Amazon refuses the quick look. Your PC's likely
+  restock hours are used here too.
+- At a store your devices share one cart. They tell each other what is in it, and a second piece in it no longer stops the order.
+- Signing in to a store switches buying on there. A store you switched off stays off.
+- Trackers: every tracker has its row in Settings, and its name opens its app - to sign in or change its alerts.
+- An alert when Amazon starts selling a watched product by invitation.
+- Folding phones: folding, turning or splitting the screen keeps what you typed and where you were.
+- Fixed: the app could stop with an error after Android had closed it in the background.
+- Discord: if a tracker alerts you in a Discord server, switch Discord on in Settings, Trackers on this phone. It is off until
+  you do. Restalker's own posts are not passed round again.
 
 ### 1.1.20 (2026-12-15)
 
