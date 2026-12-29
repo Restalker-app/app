@@ -461,3 +461,8 @@ test("store pages corrected in the central list reach every app: only marked one
   for (const p of c.products) for (const x of p.sx || []) if (x.s === "Best Buy") assert.match(x.u, /skuId=\d+|\/sku\/\d+/, p.n);
   assert.deepEqual(L.catalogFixes([{ a: "A", sx: [{ s: "Best Buy", u: "https://x" }, { s: "TCGplayer", u: "https://x", fx: 5 }, { s: "Target", u: "http://x", fx: 5 }] }]), []);
 });
+
+test("a linked group's fast channel takes the shared cart's news in a busy restock; the ordinary one keeps its limit", () => {
+  const c = "rkl-" + "a".repeat(24);
+  assert.equal(L.rateOf(c), 120); assert.equal(L.rateOf(c + "-go"), 360); assert.ok(L.CH_LINK.test(c + "-go"));
+});
