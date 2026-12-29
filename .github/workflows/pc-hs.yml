@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        cmd: ["hs_bbdata.py"]
+        cmd: ["hs_bbpre.py"]
     runs-on: windows-2025
     timeout-minutes: 110
     steps:
