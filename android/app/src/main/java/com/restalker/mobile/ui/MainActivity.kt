@@ -473,8 +473,8 @@ class MainActivity : ComponentActivity() {
             // glance and in one tap - and one switch per device below, the PC's too
             if (list.size > 1) {
                 val known = list.filter { it.mode.isNotEmpty() }; val on = known.filter { it.mode != "pc" }
-                Text("Who buys", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, modifier = Modifier.padding(top = if (inSection) 0.dp else 8.dp))
-                Text(if (on.isEmpty()) "Nobody buys. Your devices only watch." else if (on.size == known.size) "All your devices, at the same moment." else on.joinToString(", ") { if (it.me) "this device" else if (it.pc) "PC" else it.name }.replaceFirstChar { it.uppercase() },
+                Text("Who buys", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, modifier = Modifier.padding(top = if (inSection && behind < 0 && !usedUp) 0.dp else 10.dp))
+                Text(if (on.isEmpty()) (if (known.size < list.size) "This device only watches." else "Nobody buys. Your devices only watch.") else if (on.size == known.size) "All your devices, at the same moment." else on.joinToString(", ") { if (it.me) "this device" else if (it.pc) "PC" else it.name }.replaceFirstChar { it.uppercase() },
                     fontSize = 13.sp, lineHeight = 18.sp, color = if (on.isEmpty()) Look.AmberText else Look.TealText, modifier = Modifier.padding(top = 2.dp).testTag("who-line"))
                 val pcThere = list.any { it.pc }
                 FlowRow(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
