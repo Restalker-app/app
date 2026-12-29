@@ -1338,7 +1338,7 @@ class Manager:
 
     def _serve_alert_service(self, ctx):
         def copy_file(key):
-            return os.path.join(PROFILE, "rk_alert_" + re.sub(r"[^a-z0-9]", "", key.lower())[:48] + ".txt")
+            return os.path.abspath(PROFILE) + "_service_" + re.sub(r"[^a-z0-9]", "", key.lower())[:48] + ".txt"
 
         def get(key, url, good):
             why = ""
@@ -1349,8 +1349,8 @@ class Manager:
                     try:
                         with open(copy_file(key), "w", encoding="utf-8") as f:
                             f.write(r.text)
-                    except OSError:
-                        pass
+                    except OSError as ex:
+                        self._log(f"[push] the alert service's copy could not be kept: {str(ex)[:80]}")
                     return r.text, "asked by the program"
                 why = f"answer {r.status_code}, {len(r.content)} bytes"
             except Exception as ex:

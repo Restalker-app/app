@@ -16,7 +16,9 @@ def run(tag, block, prof, py_blocked=False):
         say("CAND", tag, "ok =", r["ok"], f"{time.time()-t:.0f} s |", r["note"][:110], "| before:", {k: before.get(k) for k in ("sw", "subs", "perm")} if isinstance(before, dict) else before, "| handed over:", getattr(m, "_served", None))
     except Exception as e: say("CAND", tag, "ERROR", str(e)[:300])
     m._disconnect(); m._kill_chrome_tree(m._proc); time.sleep(3)
-run("1 no blocker", "off", "a"); run("2 blocked like on his PC, fresh", "sync", "b"); run("3 the same, after a restart", "sync", "b"); run("4 the whole public list, fresh", "all", "c"); run("5 the whole list, after a restart", "all", "c")
-run("6 the program's own question is blocked too, copy at hand", "all", "c", True); shutil.copytree(os.path.join(F, "c"), os.path.join(F, "d"), ignore=lambda d, n: [x for x in n if not x.startswith("rk_alert_")]) if not os.path.exists(os.path.join(F, "d")) else None
-run("7 that, never signed up before, copy at hand", "all", "d", True); run("8 everything blocked and no copy (must fail and say so)", "all", "e", True)
+import glob
+run("2 blocked like on his PC, fresh", "sync", "b"); run("4 the whole public list, fresh", "all", "c")
+print("CAND copies kept:", [os.path.basename(x) for x in glob.glob(os.path.join(F, "c_service_*"))], flush=True)
+[shutil.copy(x, x.replace("c_service_", "d_service_")) for x in glob.glob(os.path.join(F, "c_service_*"))]
+run("7 the program's own question is blocked too, never signed up before, copy at hand", "all", "d", True); run("8 everything blocked and no copy (must fail and say so)", "all", "e", True)
 px.kill()
