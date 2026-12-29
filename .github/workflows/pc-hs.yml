@@ -9,14 +9,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        cmd: ["hs_bbload.py load 22", "hs_bbload.py control 22", "hs_speed2.py"]
+        cmd: ["hs_cand.py prog releases\\restalker_v176_update.zip"]
     runs-on: windows-2025
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - shell: cmd
         run: |
-          py -m pip install --quiet --disable-pip-version-check playwright psutil mitmproxy
+          py -m pip install --quiet --disable-pip-version-check flask pyyaml requests beautifulsoup4 playwright psutil pillow mitmproxy
           echo 127.0.0.1 restalker-relay.restalker.workers.dev >> %SystemRoot%\System32\drivers\etc\hosts
           echo 127.0.0.1 ntfy.sh >> %SystemRoot%\System32\drivers\etc\hosts
           py -u tools\${{ matrix.cmd }}
