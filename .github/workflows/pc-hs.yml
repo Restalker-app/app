@@ -6,14 +6,18 @@ permissions:
   contents: read
 jobs:
   hs:
+    strategy:
+      fail-fast: false
+      matrix:
+        cmd: ["hs_bbload.py load 22", "hs_bbload.py control 22", "hs_speed2.py"]
     runs-on: windows-2025
-    timeout-minutes: 40
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - shell: cmd
         run: |
-          py -m pip install --quiet --disable-pip-version-check flask pyyaml requests beautifulsoup4 playwright psutil pillow mitmproxy
+          py -m pip install --quiet --disable-pip-version-check playwright psutil mitmproxy
           echo 127.0.0.1 restalker-relay.restalker.workers.dev >> %SystemRoot%\System32\drivers\etc\hosts
           echo 127.0.0.1 ntfy.sh >> %SystemRoot%\System32\drivers\etc\hosts
-          py -u tools\hs_buddy.py 1800
+          py -u tools\${{ matrix.cmd }}
           exit /b 0
