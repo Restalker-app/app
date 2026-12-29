@@ -2177,7 +2177,7 @@ class Engine(private val store: Store, private val page: Page, private val alert
             var n = 0
             while (again.remove(p0.id) && n++ < AGAIN_MAX) {
                 val p = store.product(p0.id) ?: break
-                if (!canAutoBuy(p) || p.inProgress || p.purchased || p.attempted) break
+                if (!canAutoBuy(p) || p.inProgress || p.purchased || p.attempted || now() < s().cooldownUntil) break
                 check1(p, false, false)
             }
         } finally { inAgain = false; again.remove(p0.id) }
@@ -2695,7 +2695,9 @@ class Engine(private val store: Store, private val page: Page, private val alert
         val AMZ_WAY_BACK_MS: Long get() = Central.num("amz_way_back_min", 360, 30, 1440) * 60_000L
         const val CHECKOUT_MS = 150_000L
         const val LOCK_AFTER = 3
-        val SOLD = Regex("sold out|out of stock|unavailable|no longer available", RegexOption.IGNORE_CASE)
+        // (exactly the words for "sold out" - caught on the virtual phones: "tax components unavailable" and "Amazon temporarily unavailable"
+        //  are no sold out, and are never pressed again at once)
+        val SOLD = Regex("sold out|out of stock|no longer available|target unavailable|currently unavailable|quantity is zero", RegexOption.IGNORE_CASE)
         const val AGAIN_MAX = 60
         const val LOCK_MS = 300_000L             // (1.1.7: the longest wait after failed checkouts - see REST_STEPS)
         const val LIMIT_MS = 6 * 3_600_000L       // 1.1.5: how long a seller Amazon's purchase limit was reached for is left alone (as on the desktop)

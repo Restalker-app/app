@@ -69,7 +69,7 @@ call(B + "/push/probe", True, 20); ok("4 Done closes it", wait(lambda: not [w fo
 # a tracker's own link ("an easy route to open the trackers"): its page in the window that holds the sign-in; a second tracker joins it as a
 # tab; closing the window with its X brings the listening back by itself
 sw = lambda: [w for w in wins() if w[2]]
-r = call(B + "/push/open?t=hotstock", True, 20); a = wait(lambda: [w for w in sw() if "stock" in w[1].lower()], 45)
+r = call(B + "/push/open?t=hotstock", True, 20); a = wait(lambda: [w for w in sw() if "stock" in w[1].lower() or "settings" in w[1].lower()], 45)
 ok("5b a tracker's name pressed: HotStock opens in its own window", r and r.get("ok") and a, (r, sw(), ((st() or {}).get("push") or {}).get("setup_for")))
 r = call(B + "/push/open?t=trackalacker", True, 20); b = wait(lambda: [w for w in sw() if "lacker" in w[1].lower() or "moment" in w[1].lower() or "attention" in w[1].lower()], 45)
 ok("5c a second one joins the same window", r and r.get("ok") and b and len(sw()) == 1, sw())

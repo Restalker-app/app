@@ -953,7 +953,7 @@ class Link(private val store: Store, private val net: LinkNet,
     fun buyRole(buyMode: String, failover: Boolean): String {
         if (!linked()) return "here"
         if (buyMode != "pc") return "here"
-        return when { desktopBuys() -> "pc"; pcHanded() -> "watch"; failover -> "here"; else -> "none" }
+        return when { pcOnlyWatches() -> "watch"; desktopBuys() -> "pc"; pcHanded() -> "watch"; failover -> "here"; else -> "none" }
     }
 
     /** 2.3: the PC does not buy on Amazon because a linked phone / tablet buys there instead (not because it stopped). */

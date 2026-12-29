@@ -12,7 +12,7 @@ object CoreTests {
         data class Item(var stock: Boolean, var price: Double, var title: String, var captcha: Boolean = false, var wrongPage: Boolean = false)
         val items = HashMap<String, Item>()
         val orders = ArrayList<Pair<String, String>>()      // order number -> ASIN
-        var url = ""; var places = 0; var placeFail = 0; var failWords = "Amazon says the product is unavailable"; var noConfirm = false; var signinOrders = false; var silent = false; var signinCheckout = false; var loadFails = false
+        var url = ""; var places = 0; var placeFail = 0; var failWords = "Amazon says the product is unavailable / out of stock"; var noConfirm = false; var signinOrders = false; var silent = false; var signinCheckout = false; var loadFails = false
         var gotoCount = 0; var begins = 0; var pictureUrl: String? = null
         // 1.1.5: who sells the offer in the buy box (Amazon's seller number, name), and the sellers Amazon's checkout refuses with "purchase limit"
         var seller: Pair<String, String> = "ATVPDKIKX0DER" to "Amazon.com"; val refused = HashSet<String>(); var eligibleAsks = 0
@@ -5259,8 +5259,11 @@ object CoreTests {
             fun said() = posts.mapNotNull { MiniJson.obj(LinkCrypto.unseal(sec, it) ?: "") }.last()["items"].asList().mapNotNull { it.asMap() }.first { it["a"] == A }["b"]
             val during = said() == true; v.store.update(v.p(A).id) { it.copy(attempted = true) }; l.touched(); l.cycle(); val pressed = said() == true
             v.store.update(v.p(A).id) { it.copy(inProgress = false, purchased = true, buy = false) }; l.touched(); l.cycle(); val after = said() == false
-            println("    332: got=$got (${w.amz.begins} tries in $ms ms) bounded=$bounded (${x.amz.begins}) stops=$stops (${y.amz.begins}) off=$off (${z.amz.begins}) during=$during pressed=$pressed after=$after")
-            got && bounded && stops && off && during && pressed && after
+            // other words are no "sold out": three tries, then the usual wait (a price that cannot be read, Amazon slowing us down)
+            val other = listOf("Amazon checkout: Checkout item/tax/shipping components unavailable or ambiguous", "THROTTLED — Amazon temporarily unavailable; backing off", "Proceed to checkout unavailable", "Purchase latch was not confirmed").all { why ->
+                val o = World(); o.mode = "both"; o.add(A, 120.0, true); o.amz.placeFail = 99; o.amz.failWords = why; o.check(A); o.amz.begins == 1 && o.p(A).fails == 1 }
+            println("    332: other=$other got=$got (${w.amz.begins} tries in $ms ms) bounded=$bounded (${x.amz.begins}) stops=$stops (${y.amz.begins}) off=$off (${z.amz.begins}) during=$during pressed=$pressed after=$after")
+            got && bounded && stops && off && other && during && pressed && after
         }
         t("333_the_pcs_signal_is_taken_by_every_phone_that_buys_the_quick_question_first_and_a_restock_is_watched_closely_also_when_amazon_refuses_the_quick_look") {
             val H = "B0GXC89N66"

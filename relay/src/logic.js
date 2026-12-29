@@ -512,6 +512,10 @@ export const CH_KEEP_MS = 12 * 3600_000, CH_KEEP_N = 80;            // a link ch
 export const GO_KEEP_MS = 2 * 3600_000, GO_KEEP_N = 200;            // its fast channel: 2 hours
 export const CROWD_KEEP_MS = 2 * 3600_000;
 export const CH_RATE = 120;                                         // posts per channel per 10 minutes (a refused post goes over ntfy)
+// (2026-12-28: your devices tell each other what they do with a store's shared cart, the moment they do it - in a busy restock that is
+//  more than 120 lines in 10 minutes for a PC and two phones, and the "look now" signals share that channel)
+export const GO_RATE = 360;
+export const rateOf = ch => (/-go$/.test(ch) ? GO_RATE : CH_RATE);
 export const SYNC_RATE = 150;                                       // rounds per device per 10 minutes (usual: 10)
 export const SYNC_CHANNELS = 4, SYNC_ROWS = 60;
 export const SEEN_WRITE_MS = 8 * 60_000;                            // "I am here" is written at most this often per device

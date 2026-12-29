@@ -438,7 +438,7 @@ export class Hub {
   async chPost(ch, req) {
     if (!L.CH_LINK.test(ch)) return json({ ok: false, error: "channel" }, 400);
     const ip = req.headers.get("cf-connecting-ip") || "?";
-    if (this.memHit("chip:" + ip, 400) || this.memHit("ch:" + ch, L.CH_RATE)) return json({ ok: false, error: "too many" }, 429);
+    if (this.memHit("chip:" + ip, 400) || this.memHit("ch:" + ch, L.rateOf(ch))) return json({ ok: false, error: "too many" }, 429);
     const len = Number(req.headers.get("content-length") || 0);
     if (len > L.CH_MAX_BYTES) return json({ ok: false, error: "too long" }, 413);
     const m = await req.text();
@@ -564,7 +564,7 @@ export class Hub {
     if (!m) return;
     try {
       if (m.kind === "post") {
-        if (this.memHit("ch:" + m.ch, L.CH_RATE)) { ws.send(JSON.stringify({ t: "no", why: "too many" })); return; }
+        if (this.memHit("ch:" + m.ch, L.rateOf(m.ch))) { ws.send(JSON.stringify({ t: "no", why: "too many" })); return; }
         const id = this.chStore(m.ch, m.m, now, ws);
         ws.send(JSON.stringify({ t: "ok", ch: m.ch, id: String(id) }));
       } else if (m.kind === "here") {
