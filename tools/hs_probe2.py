@@ -5,7 +5,7 @@ os.makedirs(F, exist_ok=True); zipfile.ZipFile(Z).extractall(F)
 root = next(d for d, _, fs in os.walk(F) if "push_listener.py" in fs)
 MODE = os.path.join(F, "mode.txt"); open(MODE, "w").write("off")
 here = os.path.dirname(os.path.abspath(__file__))
-px = subprocess.Popen(["mitmdump", "-q", "-p", "8899", "-s", os.path.join(here, "hs_block.py")], env={**os.environ, "RK_MODE": MODE})
+px = subprocess.Popen([sys.executable, "-c", "from mitmproxy.tools.main import mitmdump; mitmdump()", "-p", "8899", "-s", os.path.join(here, "hs_block.py")], env={**os.environ, "RK_MODE": MODE})
 time.sleep(8); os.chdir(root); sys.path.insert(0, root)
 import push_listener as pl
 T0 = time.time()
