@@ -74,7 +74,7 @@ Click a product's name to see its restocks, newest first: date and time, store a
 
 A price cap below the product's MSRP + 5 % gets a small amber note under it: a store pricing it a little above MSRP is then not bought. The note only points it out; your cap is never changed.
 
-**Trackers** lists the restock trackers, each with an on/off switch. They only make the program look sooner; the store's own page decides. The public ones need nothing from you. Signing in to your own tracker account is optional: press **Sign in to trackers**, sign in, then **Done**.
+**Trackers** lists the restock trackers, each with an on/off switch. They only make the program look sooner; the store's own page decides. The public ones need nothing from you. Press a tracker's name or its status to open it: your own accounts (TrackaLacker, HotStock, Discord) open in the window that holds their sign-in, so you can see whether you are signed in, sign in, or change their notifications. Close the window or press **Done** when you are finished. In the app a tracker's name opens its app: **Settings** > **Trackers on this phone**.
 
 **Discord alerts from other trackers** come in through your phone: in Discord, set the tracker's alert channel to notify you of all messages; in the Restalker app, **Settings** > **Trackers on this phone**, switch **Discord** on. An alert that names one of your products is passed to all your devices.
 
@@ -141,9 +141,9 @@ Next to the version number at the top is the update button. It says **Check for 
 
 ## The phone app and linked devices
 
-Restalker Mobile (Android) watches Amazon on its own and buys there too. Link it with the PC and both hold the same products, and only one of them orders a product.
+Restalker Mobile (Android) watches Amazon on its own and buys there too. Link it with the PC and both hold the same products. You choose which of your devices buy: all of them, only the phones, only the PC, or none.
 
-From app version 1.1.11 it also looks at Target, Walmart, Best Buy and GameStop for the products that are sold there, and tells you. It buys at one of them only after you signed in to that store in the app and switched it on: **Settings** > **Other stores** (all four are off until you do). While a linked PC buys, the PC does these stores and the phone only tells you.
+From app version 1.1.11 it also looks at Target, Walmart, Best Buy and GameStop for the products that are sold there, and tells you. It buys at a store once you are signed in there in the app: **Settings** > **Other stores**. Switch a store off to only be told. A store you switched off stays off.
 
 1. On the PC press **Phone** (top right). It shows a code.
 2. In the app: **Settings** > **Linked devices** > **Scan a QR code**, and point the phone at the code. (No camera? **Type the code**.)
@@ -155,10 +155,10 @@ Started with the phone first? In the app, **Settings** > **Linked devices** > **
 
 | Choice | What that device does |
 | --- | --- |
-| Buys (the default) | Buys too. The devices agree before ordering, so only one order is placed |
-| Only watches | Watches and tells you. It buys only if the PC stops (unless you switch that off) |
+| Buys (the default) | Checks out the moment it sees a restock. No device waits for another, so more than one can get through |
+| Only watches | Watches and tells you. It buys only if the PC that buys has stopped (unless you switch that off) |
 
-Each device decides only for itself. A phone or tablet never switches off the PC's buying.
+**Who buys** has three quick choices - All devices, Phones only, PC only - and every device, the PC included, has its own switch below. You can set all of them from any device; the last change counts everywhere. All off is fine too: then nobody buys. At a store your devices share one cart, so they tell each other what is in it: up to one piece per device that buys is ordered together.
 
 "Heard" is the device's newest sign of life: each device says "I am here" every few minutes. The link is encrypted on your devices (the Restalker relay that carries it cannot read it); no passwords, addresses or orders are shared.
 

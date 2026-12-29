@@ -588,6 +588,7 @@ class Link(private val store: Store, private val net: LinkNet,
                 "buys" to (if (msg.containsKey("buys")) Buys.clean(msg["buys"]) else s.peer["buys"].asList()),
                 // (1.1.14: the devices your PC removed from the link - left out of this device's list too)
                 "gone" to msg["gone"].asList().mapNotNull { (it as? String)?.take(40) }.take(20),
+                "lh" to msg["lh"].asList().mapNotNull { it.asDouble() }.take(2),      // 1.1.21: the likely restock hours the PC learnt: [start hour UTC, how many]
                 "mst" to msg["mst"].asBool(),            // 2.7: the PC is the owner's (no purchase limit on its linked devices)
                 "lk" to msg["lk"].asBool(),              // 2.15: the PC takes part in the shared checkout lock
                 "rl" to truthy(msg["rl"]), "nf" to truthy(msg["nf"]),   // 1.0.6: the PC reads the relay (v147 or newer); it knows a device that does not
@@ -890,22 +891,8 @@ class Link(private val store: Store, private val net: LinkNet,
         return ph.any { (d, v) -> d != dev && v["amz"].asBool() && !v["bye"].asBool() && t - (v["at"].asDouble() ?: 0.0) < PHONE_ALIVE }
     }
 
-    /** 2.15 (owner: "Its a race to checkout, so whichever happens first is the winner and should lock the product normally"): every
-     *  linked device that may buy takes part in the shared checkout lock - the PC (when it was ever heard) and every phone / tablet heard
-     *  lately. Only then do they race; with a device that does not know the lock yet, the 2.2 rules stay (never two orders). */
-    fun raceReady(): Boolean {
-        val sn = snap ?: return false
-        if (!sn.first) return false
-        val p = sn.second
-        if (p["r"].asStr() == "desktop" && !p["lk"].asBool()) return false
-        val (dev, ph) = snapPhones
-        val t = nowS()
-        return ph.none { (d, v) -> d != dev && v["amz"].asBool() && !v["bye"].asBool() && t - (v["at"].asDouble() ?: 0.0) < PHONE_ALIVE && !v["lk"].asBool() }
-    }
-
-    /** 2.15: this link's group code for the shared checkout lock (null when not linked). */
-    /** (1.0.4: read from what is kept outside the lock - 2.15 - 1.0.3 took the link's lock here, so a claim right before Place your order
-     *  could wait for a link round that was talking to the network) */
+    /** This link's group code on the relay (null when not linked): which devices belong together, nothing else. (1.0.4: read from what is
+     *  kept outside the link's lock, so asking never waits for a link round that is talking to the network) */
     fun lockGroup(): String? = ident?.first?.let { LinkCrypto.parse(it) }?.second?.let { LinkCrypto.lockGroup(it) }
     /** 1.1.2: this link's channel on the relay (null when not linked) - for the held-open connection. */
     fun relayChannel(): String? = ident?.first?.let { LinkCrypto.parse(it) }?.first
@@ -1005,6 +992,9 @@ class Link(private val store: Store, private val net: LinkNet,
         return pc to ph
     }
 
+    /** 1.1.21: the likely restock hours your PC learnt -> (start hour UTC, how many hours), or null. */
+    fun pcHours(): Pair<Double, Double>? = snap?.takeIf { it.first }?.second?.get("lh").asList().mapNotNull { it.asDouble() }.takeIf { it.size == 2 }?.let { it[0] to it[1] }
+
     /** 2.7: the linked PC is the owner's (it said so within the last 30 days). */
     fun pcIsMaster(): Boolean {
         val sn = snap ?: return false
@@ -1049,7 +1039,7 @@ class Link(private val store: Store, private val net: LinkNet,
         val pcAt = pcSeen(sn.second)
         val pcPost = sn.second["at"].asDouble() ?: 0.0
         val pcId = sn.second["d"].asStr() ?: "pc"
-        if (pcAt > 0) out += Device(pcId, true, false, "PC (Restalker)", if (snapWho[pcId] ?: sn.second["amz"].asBool()) "both" else "pc", false, 0, (t - pcAt).toLong(),
+        if (pcAt > 0) out += Device(pcId, true, false, "PC (Restalker)", if (sn.second["d"] == null) "" else if (snapWho[pcId] ?: sn.second["amz"].asBool()) "both" else "pc", false, 0, (t - pcAt).toLong(),
             pr.values.filter { it.r == "desktop" }.maxByOrNull { it.at }?.vn ?: "", syncAgoS = if (pcPost > 0) (t - pcPost).toLong() else -1)
         val st = store.settings()
         out += Device(dev, false, true, myName, st.buyMode, st.failover, 0, 0)

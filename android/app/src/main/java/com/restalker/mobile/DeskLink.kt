@@ -91,6 +91,7 @@ object DeskLink {
         Thread({
             val r = try { get().cycle() } catch (e: Exception) { "failed: ${e.message?.take(80)}" } finally { running = false }
             lastResult = r
+            try { if (get().linked()) get().pcHours().let { h -> WatchService.instance?.engine?.restocks?.fromPc(h?.first, h?.second, System.currentTimeMillis()) } } catch (e: Exception) { }
             failsInRow = if (r == "ok" || r == "not linked") 0 else failsInRow + 1
             // 1.0.4: the message service refused (429 = its limit) - ask it how many of the day's messages are left and when they start again
             // (1.0.6: only while something of this link still goes over that service - the relay carries the link otherwise)

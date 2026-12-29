@@ -5295,6 +5295,27 @@ object CoreTests {
             val kept = Settings.fromMap(MiniJson.obj(MiniJson.write(Settings(storeOff = listOf("walmart")).toMap()))!!).storeOff == listOf("walmart")
             println("    334: on=$on bought=$bought stays=$stays not=$not kept=$kept"); on && bought && stays && not && kept
         }
+        t("335_the_likely_hours_are_learnt_from_the_restocks_and_used_only_when_they_are_clear_the_pcs_go_first") {
+            val z = java.util.TimeZone.getTimeZone("America/Los_Angeles"); val day = 86_400_000L; val now = 1_798_500_000_000L; val rnd = java.util.Random(5)
+            val c = java.util.Calendar.getInstance(z); c.timeInMillis = now; c.set(java.util.Calendar.HOUR_OF_DAY, 0); c.set(java.util.Calendar.MINUTE, 0); val mid = c.timeInMillis
+            fun fill(share: Double, n: Int = 70): RestockTimes { val r = RestockTimes({ null }, { }, { z }); val l = ArrayList<Long>()
+                repeat(n) { val h = if (rnd.nextDouble() < share) 9.25 + rnd.nextDouble() * 5 else rnd.nextDouble() * 24; l += mid - (1 + rnd.nextInt(33)) * day + (h * 3_600_000).toLong() }
+                l.sorted().forEach { r.note("B0GXC89N66", it) }; return r }
+            val a = fill(0.6); val noon = mid + 12 * 3_600_000L; val night = mid + 3 * 3_600_000L
+            val learnt = a.likely(noon) && !a.likely(night) && a.recent("B0GXC89N66", mid) && !a.recent("B0OTHER001", mid)
+            val chance = (1..30).count { fill(0.0).let { r -> (0..23).any { h -> r.likely(mid + h * 3_600_000L) } } } <= 5
+            val few = !fill(0.9, 15).likely(noon)
+            // the PC's window (hours in UTC: 17:15 for 5 hours = 9:15 here), kept across a restart, for 14 days
+            var f: String? = null; val p = RestockTimes({ f }, { f = it }, { z }); p.fromPc(17.25, 5.0, mid)
+            val q = RestockTimes({ f }, { f = it }, { z }); val pc = q.likely(noon) && !q.likely(night) && !q.likely(noon + 15 * day)
+            // a product set to Buy that restocked lately is looked at twice as often then - the others as often as before
+            fun looks(likely: Boolean): Pair<Int, Int> { val w = World(); w.mode = "solo"; w.batt = 80 to true; w.amz.peekOn = true; w.add("B0TEST0001", 50.0, true, stock = false); w.add("B0TEST0002", 50.0, true, stock = false)
+                w.engine.restocks.note("B0TEST0001", w.clock.t); val h = (w.clock.t % day) / 3_600_000.0; w.engine.restocks.fromPc(if (likely) h else (h + 8) % 24, 5.0, w.clock.t); w.runFor(60 * 60_000L)
+                return w.amz.peeked.count { it.first.contains("B0TEST0001") } to w.amz.peeked.count { it.first.contains("B0TEST0002") } }
+            val on = looks(true); val off = looks(false)
+            println("    335: learnt=$learnt chance=$chance few=$few pc=$pc on=$on off=$off | ${a.text({ "Hobbit" }, mid).lines().last()}")
+            learnt && chance && few && pc && on.first >= off.first * 17 / 10 && on.second >= off.second - 2
+        }
         t("331_discord_is_offered_with_its_switch_off_and_restalkers_own_posts_do_not_go_round") {
             val T = TrackerApps
             val off = T.OFFERED.any { it.first == "com.discord" } && !T.known("com.discord") && T.ALL.none { it.first == "com.discord" }

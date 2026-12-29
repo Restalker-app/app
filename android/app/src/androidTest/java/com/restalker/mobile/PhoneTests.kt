@@ -707,7 +707,7 @@ class PhoneTests {
         assertTrue("the PC's word arrived", waitCycle(90_000) { DeskLink.get().cycle(); DeskLink.get().pcHanded() })
         assertEquals("a choice from the PC does not change this device", "both", RkApp.store().settings().buyMode)
         assertTrue("the PC does not buy on Amazon", !DeskLink.get().desktopBuys())
-        assertTrue("says so", DeskLink.get().state().second.contains("leaves Amazon to your phones"))
+        assertTrue("says so", DeskLink.get().state().second.contains("the PC only watches"))
         val pr = Product(id = "go1", asin = "B0TEST0001", cap = 120.0, buy = true, watch = true, lastCheck = System.currentTimeMillis())
         start(false, true, pr)
         RkApp.store().update("go1") { it.copy(lastCheck = System.currentTimeMillis()) }          // (not due for its own look for a minute)
@@ -720,9 +720,11 @@ class PhoneTests {
         assertTrue("bought at once after the PC's signal", bought)
         assertTrue("the log says why", RkApp.store().log().any { it.contains("the PC saw it in stock") })
         assertEquals("one order", 1, site.places)
-        // the PC's checkout news is kept for Who buys = both
-        post("$ch-go", linkedMapOf("v" to 1, "d" to "d-test", "r" to "desktop", "at" to System.currentTimeMillis() / 1000.0, "res" to mapOf("a" to "B0TEST0009", "k" to "failed")))
-        assertTrue("PC news kept", waitFor(30_000) { GoListener.verdict("B0TEST0009")?.first == "failed" })
+        // 1.1.21: what the PC does with a store's cart is heard the moment it does it (your devices share that cart)
+        val t1 = System.currentTimeMillis()
+        post("$ch-go", linkedMapOf("v" to 1, "d" to "d-test", "r" to "desktop", "at" to t1 / 1000.0, "news" to mapOf("k" to "added", "s" to "target", "a" to "B0TEST0009", "n" to 1)))
+        assertTrue("the PC's cart news heard", waitFor(30_000) { com.restalker.mobile.core.CartNews.inCart("target", "B0TEST0009", t1 - 60_000, System.currentTimeMillis()) })
+        assertTrue("... and told to it", DeskLink.get().tellNews("adding", "target", "B0TEST0001", 1) || !DeskLink.get().othersBuy())
         GoListener.stop()
         DeskLink.get().unlink()
     }

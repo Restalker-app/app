@@ -469,6 +469,20 @@ class MainActivity : ComponentActivity() {
                         modifier = Modifier.testTag("dev-remove-yes")) { Text("Remove") } },
                     dismissButton = { TextButton(onClick = { removing.value = null }, modifier = Modifier.testTag("dev-remove-no")) { Text("Keep") } })
             }
+            // 1.1.21 (the owner, 2026-12-28: "Buying authority ... remotely changeable for all devices from any single device"): who buys, at a
+            // glance and in one tap - and one switch per device below, the PC's too
+            if (list.size > 1) {
+                val known = list.filter { it.mode.isNotEmpty() }; val on = known.filter { it.mode != "pc" }
+                Text("Who buys", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, modifier = Modifier.padding(top = if (inSection) 0.dp else 8.dp))
+                Text(if (on.isEmpty()) "Nobody buys. Your devices only watch." else if (on.size == known.size) "All your devices, at the same moment." else on.joinToString(", ") { if (it.me) "this device" else if (it.pc) "PC" else it.name }.replaceFirstChar { it.uppercase() },
+                    fontSize = 13.sp, lineHeight = 18.sp, color = if (on.isEmpty()) Look.AmberText else Look.TealText, modifier = Modifier.padding(top = 2.dp).testTag("who-line"))
+                val pcThere = list.any { it.pc }
+                FlowRow(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val now = if (on.size == known.size) "all" else if (pcThere && on.size == 1 && on[0].pc) "pc" else if (pcThere && on.isNotEmpty() && on.size == known.size - 1 && on.none { it.pc }) "phones" else ""
+                    (if (pcThere) listOf("all" to "All devices", "phones" to "Phones only", "pc" to "PC only") else listOf("all" to "All devices")).forEach { (k, w) ->
+                        FilterChip(now == k, { if (now != k) setWhoAll(k, w) }, { Text(w) }, Modifier.heightIn(min = 44.dp).testTag("who-$k")) }
+                }
+            }
             for (d in list) {
                 HorizontalDivider(color = Look.Line, modifier = Modifier.padding(vertical = 10.dp))
                 Column(Modifier.testTag(if (d.me) "dev-me" else if (d.pc) "dev-pc" else "dev-${d.id}")) {
@@ -488,14 +502,14 @@ class MainActivity : ComponentActivity() {
                     }, fontSize = 12.sp, color = if (d.me || alive) Look.Muted else Look.AmberText, modifier = Modifier.testTag(if (d.me) "dev-heard-me" else if (d.pc) "dev-heard-pc" else "dev-heard-${d.id}"))
                     // (1.1.17, the owner 2026-12-09: "Remove the narrative below each device, though we want to keep the version and status
                     //  information" - the lines of explanation are gone; the choice itself stays)
-                    if (!d.pc && d.mode.isNotEmpty()) {
+                    if (d.mode.isNotEmpty()) {
                         FlowRow(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf("both", "pc").forEach { m ->
                                 FilterChip(d.mode == m, { if (d.mode != m) setMode(d, m, d.failover) }, { Text(modeChip(m)) },
-                                    Modifier.heightIn(min = 44.dp).testTag(if (d.me) "bm-$m" else "bm-${d.id}-$m"))
+                                    Modifier.heightIn(min = 44.dp).testTag(if (d.me) "bm-$m" else if (d.pc) "bm-desktop-$m" else "bm-${d.id}-$m"))
                             }
                         }
-                        if (d.mode == "pc") Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                        if (d.mode == "pc" && !d.pc && list.none { it.pc && it.mode == "pc" }) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                             Text("Buy if the PC stops", fontSize = 13.sp, modifier = Modifier.weight(1f))
                             Switch(d.failover, { v -> setMode(d, d.mode, v) }, Modifier.testTag(if (d.me) "fo-me" else "fo-${d.id}"), colors = Look.sw())
                         }
@@ -516,6 +530,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** 1.1.21: the three quick choices. */
+    private fun setWhoAll(k: String, words: String) {
+        RkApp.store().log("Who buys: $words (chosen on this device).")
+        Thread { val ok = try { DeskLink.get().setWhoAll(k) } catch (e: Exception) { false }
+            com.restalker.mobile.GoListener.check()
+            runOnUiThread { if (!ok) RkApp.store().log("Who buys: the change could not be sent yet - it goes with the next link round.", quiet = true)
+                WatchService.instance?.standbyCheck(); WatchService.instance?.engine?.send(Engine.Cmd.Wake); bump() }
+            DeskLink.cycleAsync { bump() } }.start()
+    }
+
     /** 2.3: a device's buying choice: this device - saved here; another - sent to it over the link (it applies it itself). */
     private fun setMode(d: com.restalker.mobile.core.Link.Device, m: String, fo: Boolean) {
         val store = RkApp.store()
@@ -527,8 +551,8 @@ class MainActivity : ComponentActivity() {
             WatchService.instance?.standbyCheck()
             WatchService.instance?.engine?.send(Engine.Cmd.Wake)
         } else {
-            store.log("${d.name}: set to ${modeChip(m)}" + (if (m == "pc") (if (fo) ", buys if the PC stops" else ", never buys") else "") + " (from this device).")
-            Thread { val ok = try { DeskLink.get().setFor(d.id, m, fo) } catch (e: Exception) { false }
+            store.log("${d.name}: set to ${modeChip(m)}" + (if (m == "pc" && !d.pc) (if (fo) ", buys if the PC stops" else ", never buys") else "") + " (from this device).")
+            Thread { val ok = try { if (d.pc) DeskLink.get().setWho(d.id, m != "pc") else DeskLink.get().setFor(d.id, m, fo) } catch (e: Exception) { false }
                 runOnUiThread { if (!ok) store.log("${d.name}: the change could not be sent yet - it goes with the next link round.", quiet = true); bump() } }.start()
         }
         bump()
@@ -2293,12 +2317,13 @@ class MainActivity : ComponentActivity() {
                             TextButton(onClick = { openBrowser(sx.signin) }, modifier = Modifier.testTag("store-signin-${sx.key}")) {
                                 Text(if (signedHere) "Signed in \u2713" else "Sign in", color = if (signedHere) Look.TealText else Color.Unspecified) }
                             Switch(checked = buysHere, onCheckedChange = { on ->
-                                store.setSettings { it.copy(storeBuy = if (on) (it.storeBuy + sx.key).distinct() else it.storeBuy - sx.key) }
+                                // (1.1.21: switched off by you stays off, also when you sign in there again)
+                                store.setSettings { it.copy(storeBuy = if (on) (it.storeBuy + sx.key).distinct() else it.storeBuy - sx.key, storeOff = if (on) it.storeOff - sx.key else (it.storeOff + sx.key).distinct()) }
                                 store.log("Buying at ${sx.name} switched ${if (on) "ON" else "OFF"} on this device.")
                             }, modifier = Modifier.testTag("store-buy-${sx.key}"), colors = Look.sw())
                         }
                     }
-                    Text("Sign in first, then switch the store on. Shipped orders only.",
+                    Text("Once you are signed in, it buys there. Switch a store off to stop that. Shipped orders only.",
                         fontSize = 12.sp, color = Look.Muted, lineHeight = 16.sp, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 10.dp).testTag("stores-rules"))
                 }
                 // ---- 2.12: notifications - which kinds, and the watching notice
@@ -2640,7 +2665,7 @@ class MainActivity : ComponentActivity() {
                 "✱ (a small star)" to "You muted this product: no alerts for it.",
                 "Missed (sold out)" to "It sold out before the order went through. Nothing was bought.",
                 "Checkout (2 tries)" to "Restalker tried twice during the same restock.",
-                "Another of your devices buys it" to "Your PC or another linked phone is the one that orders; this one stands by.",
+                "Your PC / other phone buys it" to "This device only watches: Settings, Linked devices, Who buys.",
                 "Stalkers active now" to "Every device running Restalker and sharing right now.",
                 "Heard ... ago" to "When a linked device was last heard.",
                 "Watch hours" to "The times of day this device watches by itself.",

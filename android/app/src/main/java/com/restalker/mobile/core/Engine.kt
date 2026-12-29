@@ -206,6 +206,10 @@ class Engine(private val store: Store, private val page: Page, private val alert
     @Volatile private var quietLook = false              // 2.15: a start-up look at a product that is not watched (nothing said or shared)
     @Volatile private var quit = false
     @Volatile private var overrideDesk: String? = null
+    /** 1.1.21: when things restock, and the likely hours (core/RestockTimes.kt). */
+    val restocks = RestockTimes({ store.readFile(RestockTimes.FILE) }, { store.writeFile(RestockTimes.FILE, it) }, zone)
+    /** In the likely hours a product set to Buy that restocked lately gets its look twice as often. */
+    private fun eager(p: Product): Boolean = p.buy && p.cap > 0 && restocks.recent(p.asin, now()) && restocks.likely(now())
 
     fun send(c: Cmd) { q.offerLast(c) }
     /** Nothing to do and nothing running (the service may close when watching is off). */
@@ -340,7 +344,7 @@ class Engine(private val store: Store, private val page: Page, private val alert
         val order = if (light) watched.sortedBy { it.asin } else watched
         fun dueAt(p: Product): Long {
             if (!light) return p.lastCheck + interval * weight(p)
-            val round = (if (now() < (hotUntil[p.id] ?: 0L)) maxOf(interval / 2, HOT_MIN_MS) else interval) * weight(p)
+            val round = (if (now() < (hotUntil[p.id] ?: 0L) || eager(p)) maxOf(interval / 2, HOT_MIN_MS) else interval) * weight(p)
             return Turns.due(p.lastCheck, round, Turns.phase(order.indexOf(p), order.size, place.first, place.second, round))
         }
         // (while the data limit is slowing things down, of the products whose turn has come the one that has waited longest FOR
@@ -349,7 +353,7 @@ class Engine(private val store: Store, private val page: Page, private val alert
         // (1.1.19, while Amazon refuses the quick look: whose page is next goes by turns that COUNT - a product set to Buy gets exactly
         //  twice the pages of one with a cap and four times those of one without; "who waited longest for its kind" came out 1 : 1)
         fun pageNext(c: List<Product>): Product? = c.minWithOrNull(compareBy<Product>({ stride[it.id] ?: 0L }, { weight(it) }, { it.lastCheck }))
-        val due = if (refusedWait && overdue.isNotEmpty()) pageNext(overdue) else if (overdue.size > 1) overdue.maxByOrNull { (now() - it.lastCheck).toDouble() / weight(it) } else amz.minByOrNull { dueAt(it) }
+        val due = if (refusedWait && overdue.isNotEmpty()) pageNext(overdue) else if (overdue.size > 1) overdue.maxByOrNull { (now() - it.lastCheck).toDouble() / weight(it) * (if (eager(it)) 2 else 1) } else amz.minByOrNull { dueAt(it) }
         var wait = if (due != null) dueAt(due) - now() else maxOf(1_000L, listLadder.offUntil - now())
         // (the gap this phone keeps between two questions to Amazon - the quick look and the whole page alike)
         if (pPage.canPeek()) wait = maxOf(wait, lastAny + pace.gapMs - now())
@@ -793,6 +797,7 @@ class Engine(private val store: Store, private val page: Page, private val alert
         }
         val price = r["price"].asDouble()
         val eligible = r["eligible"] == true && movedTo == null
+        if (!eligible && r["says"].asMap()?.get("inv").asStr() == "open") invitation(p)
         val text = when {
             movedTo != null -> {
                 movedAsk(p, movedTo)
@@ -925,6 +930,7 @@ class Engine(private val store: Store, private val page: Page, private val alert
         // (1.1.18: the same offer Amazon has been showing to visitors and not to this account: the account's own list is asked,
         //  no page, no close watch, no report - unless your PC saw it for sale on its own signed-in page)
         if (!pageAnyway && publicHeld(p.asin, null)) { accountLook(p, null); return }
+        if (amazonHint || pageAnyway) restocks.note(p.asin, now())
         tipFor = p.id to tip
         // 1.1.14 (owner, 2026-12-03: "We should be taking action immediately, with latency measured sub 1 second"; the phone's answers
         // came 12-34 s after Trackalacker's alerts): a tracker's alert or your PC's signal for a product this device may BUY goes
@@ -953,7 +959,7 @@ class Engine(private val store: Store, private val page: Page, private val alert
             val b = store.product(p.id)
             if (oid != null && b != null) {
                 fastHits++
-                offerIds[p.asin] = Triple(oid, v!!.price ?: 0.0, now())
+                offerIds[p.asin] = Triple(oid, v!!.price ?: 0.0, now()); restocks.offer(p.asin, oid, now())
                 val pr = v.price
                 if (pr != null && pr <= b.cap + 0.001 && !b.purchased && !b.attempted && !b.inProgress && canAutoBuy(b) && !s().practice && directDone[p.asin] != oid) {
                     directDone[p.asin] = oid
@@ -1148,7 +1154,7 @@ class Engine(private val store: Store, private val page: Page, private val alert
         //  reseller's $699 there: the offer's own Buy Now address, once per offer. Every check is made on the checkout page.)
         val b = store.product(p.id) ?: return
         val oid = ListLook.amazonOid(r.offers, mine.price) ?: return
-        offerIds[p.asin] = Triple(oid, mine.price ?: 0.0, now())
+        offerIds[p.asin] = Triple(oid, mine.price ?: 0.0, now()); restocks.offer(p.asin, oid, now())
         if (!b.buyable && !b.purchased && !b.attempted && !b.inProgress && canAutoBuy(b) && !s().practice && (mine.price ?: 0.0) <= b.cap + 0.001 && directDone[p.asin] != oid) {
             directDone[p.asin] = oid
             log("${p.label}: your account's offers list has Amazon's offer" + (mine.price?.let { " at \$${money(it)}" } ?: "") + ", its pages do not show it - opening the offer's own Buy Now address.")
@@ -1259,7 +1265,7 @@ class Engine(private val store: Store, private val page: Page, private val alert
                     }
                     // 1.1.18: an offer Amazon shows to visitors but not to this account (see publicMiss) is not chased again and
                     // again: the ACCOUNT's own list is asked (small, every PUBLIC_ASK_MS) - the moment it carries the offer, it is bought
-                    if (v.kind == ListLook.Kind.AMAZON) ListLook.amazonOid(r.offers, v.price)?.let { offerIds[p.asin] = Triple(it, v.price ?: 0.0, now()) }
+                    if (v.kind == ListLook.Kind.AMAZON) ListLook.amazonOid(r.offers, v.price)?.let { offerIds[p.asin] = Triple(it, v.price ?: 0.0, now()); restocks.offer(p.asin, it, now()) }
                     if (v.kind == ListLook.Kind.AMAZON && publicHeld(p.asin, v.price)) { accountLook(p, v.price); return false }
                     detail("${p.label}: Amazon's offers list shows ${v.seller.ifBlank { "a seller" }} at \$${money(v.price ?: 0.0)} (${if (p.cap > 0) "your cap" else "its MSRP"} \$${money(p.alertCap)}) - looking at the page now.")
                     if (v.kind == ListLook.Kind.OTHER) listTold.remove(p.asin)      // (Amazon's own offer is not in the list now)
@@ -2148,7 +2154,17 @@ class Engine(private val store: Store, private val page: Page, private val alert
                 episodeStart = if (newEp) t else it.episodeStart, lockedUntil = if (endRest) 0 else it.lockedUntil)
         }
         restEnded?.let { log("${p.label}: $it - the wait after failed checkouts ends now."); restEnded = null }
+        if (buyable && !p.buyable) restocks.note(p.asin, t)
         if (buyable && !p.buyable && !quietLook) { detail("${p.label}: $text"); freshId = p.id }
+    }
+
+    /** 1.1.21 (on the owner's list): Amazon sells it by invitation - told once a week; asking for one is yours to do (it is a request in your name). */
+    private fun invitation(p: Product) {
+        val m = LinkedHashMap<String, Any?>(MiniJson.obj(store.readFile("invites.json") ?: "") ?: emptyMap()); val last = m[p.asin].asLong() ?: 0L
+        if (now() - last < 7 * 86_400_000L) return
+        m[p.asin] = now(); try { store.writeFile("invites.json", MiniJson.write(m)) } catch (e: Exception) { }
+        log("${p.label}: Amazon sells it by invitation now - its page offers Request invitation.")
+        alerts.needYouAt("Amazon invitation: ${p.label}", "Amazon sells it by invitation. Tap, then press Request invitation - Amazon tells you if you may buy it.", p, p.url)
     }
 
     private val again = HashSet<String>(); private var inAgain = false

@@ -68,7 +68,7 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "17" }
       - uses: gradle/actions/setup-gradle@v4
-        with: { gradle-version: "8.14.3" }
+        with: { gradle-version: "9.1.0" }
       - name: Signing key (when the repository has one)
         env:
           KS: ${{ secrets.RKM_KEYSTORE_B64 }}

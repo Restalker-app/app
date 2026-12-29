@@ -49,13 +49,15 @@ object Diag {
         svc?.let { s -> try { sb.append(s.engine.meter.text(s.rxSinceStart())).append("\n") } catch (e: Exception) { } }
         svc?.let { s -> try { sb.append("When Buy Now is pressed (1.1.7, the ladder): ").append(s.engine.pressLadderText()).append("\n") } catch (e: Exception) { } }
         svc?.let { s -> try { sb.append(s.engine.lightText()).append("\n") } catch (e: Exception) { } }
+        svc?.let { s -> try { sb.append(s.engine.restocks.text({ a -> RkApp.store().products().firstOrNull { it.asin == a }?.label ?: a }, System.currentTimeMillis())).append("\n") } catch (e: Exception) { } }
+        sb.append("The stores' shared cart, newest news (1.1.21): ${com.restalker.mobile.core.CartNews.text()}\n")
         try { sb.append(com.restalker.mobile.web.WatchProfile.text()).append("\n") } catch (e: Exception) { }       // 1.1.9: the light look, look times, turns, close watches, checkout times
         sb.append(try { Trackers.status(ctx) } catch (e: Exception) { "Trackers on this phone: ?" }).append("\n")
         // 1.1.19 (the owner's three Kamigawa alerts could not be found in any report): the alerts of this app that are on the phone right now - their one line each
         sb.append("Alerts showing now (1.1.19): " + (try { (ctx.getSystemService(android.app.NotificationManager::class.java)).activeNotifications.filter { it.id != Notifier.ONGOING_ID }
             .mapNotNull { n -> n.notification?.extras?.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString()?.take(60) }.let { l -> if (l.isEmpty()) "none" else "${l.size}: " + l.joinToString(" | ") } } catch (e: Exception) { "?" }) + "\n")
         sb.append("Notice from Restalker (1.1.8): last shown number ${s.readFile("notice_seen.txt")?.trim() ?: "none"}\n")
-        sb.append("Who buys on Amazon while linked (1.1.7: the default is all devices together - one order, the first at Place your order): ${st.buyMode}" +
+        sb.append("Who buys (1.1.21: one switch per device, all check out at once): this device ${if (st.buyMode != "pc") "buys" else "only watches"}; devices that buy now: ${try { DeskLink.get().buyers() } catch (e: Exception) { "?" }}; stores you switched off: ${st.storeOff.joinToString(", ").ifEmpty { "none" }}" +
             (if (st.buyModeAt > 0) " (chosen)" else " (the default)") + "\n")
         sb.append("Settings: watching=${st.watching} buying=${st.buying} practice=${st.practice} every=${st.intervalSec}s wifiOnly=${st.wifiOnly}" +
             " snoozed=${st.snoozeUntil > System.currentTimeMillis()} resting=${st.cooldownUntil > System.currentTimeMillis()} (streak ${st.cooldownStreak})" +
@@ -78,7 +80,7 @@ object Diag {
         sb.append(try { NtfyOut.status() } catch (e: Exception) { "ntfy alerts: ?" }).append("\n")
         sb.append(try { com.restalker.mobile.core.ReportBox.text(RkApp.store(), System.currentTimeMillis()) } catch (e: Exception) { "Reports waiting: ?" }).append("\n")
         sb.append(try { RkApp.store().activitySpan() } catch (e: Exception) { "Activity record: ?" }).append("\n")
-        sb.append(try { Relay.status() + " · race to checkout: " + (if (DeskLink.get().raceReady()) "on (every linked device knows the shared lock)" else "off (a linked device does not know the shared lock yet)") +
+        sb.append(try { Relay.status() +
             " · reports go: " + (if (Reporter.direct()) "directly (the owner's device)" else "to the Restalker team") } catch (e: Exception) { "relay: ?" }).append("\n")
         sb.append(try { Quota.status() } catch (e: Exception) { "message service: ?" }).append("\n")
         sb.append(try { DeskLink.get().wayText() + (if (DeskLink.get().onlyNtfy) "; a linked device reads only the message service (an older version)" else "") } catch (e: Exception) { "the link's way: ?" }).append("\n")

@@ -8,24 +8,18 @@ import com.restalker.mobile.core.asList
 import com.restalker.mobile.core.asLong
 import com.restalker.mobile.core.asMap
 import com.restalker.mobile.core.asStr
-import java.util.concurrent.ConcurrentHashMap
 
 /** 2.2 (owner: "buy only on app (so the desktop is doing the searching work but pushing purchasing to the app for user input/review) or
  *  both"): the fast channel with the linked PC (<link channel>-go, sealed with the link's secret, the PC's phonelink.py v132).
  *  While Who buys is "phone" or "both" (and watching + buying are on) ONE quiet connection stays open to it, like the ntfy app does:
  *   - the PC's {"go": {"a": asin}} -> this phone looks at that product at once (it buys only if IT sees it in stock under the cap);
- *   - the PC's {"res": {"a": asin, "k": started|bought|failed|busy}} -> kept for the engine (Who buys = both: Place your order waits for it);
  *   - every 5 minutes this phone says it is listening ({"hb": 1}); without that for 20 minutes the PC buys again by itself. */
 object GoListener {
-    private val verdicts = ConcurrentHashMap<String, Pair<String, Long>>()
     @Volatile private var thread: Thread? = null
     @Volatile var state = "off"; private set
     @Volatile var heard = 0; private set
     @Volatile private var conn: java.net.HttpURLConnection? = null
     private const val HB_MS = 5 * 60_000L
-
-    /** The PC's latest news about a product (Engine.pcVerdict). */
-    fun verdict(asin: String): Pair<String, Long>? = verdicts[asin]
 
     /** 1.0.3 (2026-11-20: ntfy.sh allows each home internet address 250 messages a day for ALL its Restalker devices together; this
      *  heartbeat, every 5 minutes, was 288 a day per phone - the home's 250 were gone by morning, then the PC's link, its reports and
@@ -136,11 +130,6 @@ object GoListener {
             heard++
             val ac = try { al["ac"].asList().mapNotNull { it.asMap() } } catch (e: Exception) { null }
             try { Notifier.fromPc(RkApp.app, ti, (al["tx"].asStr() ?: "").take(1500), (al["k"].asStr() ?: "").take(20), al["u"].asStr(), ac) } catch (e: Exception) { }
-        }
-        o["res"].asMap()?.let { r ->
-            val a = r["a"].asStr() ?: return@let
-            val k = r["k"].asStr() ?: return@let
-            if (k in setOf("started", "bought", "failed", "busy")) { verdicts[a] = k to System.currentTimeMillis(); heard++ }
         }
     }
 
