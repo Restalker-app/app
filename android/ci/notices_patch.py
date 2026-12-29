@@ -36,10 +36,28 @@ else:
 open('gradle.properties','w').write(g)
 
 # 4) turning, folding or splitting the screen no longer rebuilds the page (Google Play, April 2027: what is typed, open and scrolled stays)
-if v=='fix10':
+if v in ('fix10','fix11'):
     s=open(M+'AndroidManifest.xml').read()
     ALL='orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|layoutDirection'
     a='android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"'; assert s.count(a)==1
     s=s.replace(a,'android:configChanges="%s"'%ALL)
     b='android:theme="@style/Rk"'; assert s.count(b)==1
     s=s.replace(b,b+'\n            android:configChanges="%s"'%ALL); open(M+'AndroidManifest.xml','w').write(s)
+
+# 5) Android 12+ may refuse to let the watching start again by itself after it closed the app - that ended in a crash (reports 198, 404: Pixel, Android 17)
+if v=='fix11':
+    f='app/src/main/java/com/restalker/mobile/WatchService.kt'
+    sub(f,"""        ServiceCompat.startForeground(this, Notifier.ONGOING_ID, n,
+            if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0)
+""","""        try {
+            ServiceCompat.startForeground(this, Notifier.ONGOING_ID, n,
+                if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0)
+        } catch (e: Throwable) {
+            refused = true
+            RkApp.store().log("! Android closed the app and does not let it watch again by itself - tap the message to go on. (Settings, Watching: Allow keeps it running.)")
+            try { Notifier.pcSilent(this, "Restalker stopped watching", "Android closed it. Tap to watch again.") } catch (e2: Throwable) { }
+            stopSelf(); return
+        }
+""")
+    sub(f,"    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {\n","    private var refused = false\n    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {\n        if (refused) return START_NOT_STICKY\n")
+    sub(f,"    override fun onDestroy() {\n","    override fun onDestroy() {\n        if (refused) { super.onDestroy(); return }\n")
