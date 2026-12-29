@@ -2,9 +2,9 @@
 
 Every version that was released to everyone, newest first, and what changed in it. (Test versions that only the owner's devices ran are not listed on their own: their changes are under the version that first brought them to everyone.)
 
-## Restalker for Windows (PC) - v175
+## Restalker for Windows (PC) - v176
 
-v175: every device that is set to buy checks out at the same moment - this PC, phones and tablets; none waits for another or can stop it. Phone (top right) shows who buys: All devices, Phones only, PC only, or a switch for each, set from any device. Sold out at Amazon's checkout while the page still shows it for sale: pressed again at once, for as long as it is shown. Products set to Buy are looked at up to three times as often in their likely restock hours and for two hours after a restock. At a store your devices share one cart; a second piece in it no longer stops the order. Trackers: press a tracker's name to open it, to sign in or change its notifications. HotStock repairs a stuck sign-up by itself. An alert when Amazon sells a product by invitation. Restalker opens in its own window, and Close closes it; Start again works hours later too. A buying browser that closed is opened again within seconds. A renamed helper browser that took up to 18 GB of memory is limited. Best Buy products that were never read are read by their number. Activity: one plain line per restock and per purchase. Product photos come straight from the stores.
+v176: Restalker has its own taskbar icon with the logo. Pin it (right click, Pin to taskbar): pressing it opens Restalker's window, and starts Restalker when it is off. The program's working browsers and its black window no longer show icons in the taskbar, so nothing there flashes red; a window you open yourself, such as a sign-in or a checkout you asked to see, has its icon while it is open, and so has the black window after a problem. A Restalker tab left open in your browser no longer takes over from the window; it offers Show the window or Use this tab instead.
 
 The PC program updates itself; its title bar shows the version that is running.
 
