@@ -80,4 +80,20 @@ say("A1 'sold out' at the checkout is no failed try: pressed again at once", n =
 for t in w._attempts(3):
     n += 1; w._again = True
 say("A2 ... never without end", n == 3 + multibuy.Worker.AGAIN_MAX or n == 60 + 3, n)
+# which words mean "sold out": the real driver of one browser, its checkout answering with each of them
+class J(dict): pass
+def tries(reason, kind="soldout"):
+    w = multibuy.Worker.__new__(multibuy.Worker); c = {"n": 0}; w.kind, w.name, w.rest_until, w.signed = "edge", "Edge", {}, {}
+    src = open(os.path.join(P, "multibuy.py"), encoding="utf-8").read(); w._pressed = True
+    return bool(multibuy.SOLD_WORDS.search(reason))
+say("A3 only Amazon's words for 'sold out' are pressed again at once", tries("Amazon checkout: Amazon checkout says the product is unavailable / out of stock") and tries("no longer available") and not any(tries(x) for x in (
+    "Amazon checkout: THROTTLED — Amazon temporarily unavailable; backing off", "Amazon checkout: Checkout item/tax/shipping components unavailable or ambiguous", "Amazon checkout: purchase limit reached", "Amazon: seller limit", "Proceed to checkout unavailable", "Purchase latch was not confirmed", "not ordered")))
+n0 = {"n": 0}; amazon_buy.signal = lambda *a, **k: n0.update(n=n0["n"] + 1) or "sent"; amazon_buy._engine_client = lambda *a: type("C", (), {"catalog": {"B0GXC89N66": {"armed": True}}, "bb": {}})(); amazon_buy._settings.update(armed=["B0GXC89N66"], locked={}, rest={}); amazon_buy._log = lambda *a: None; amazon_buy._name = lambda *a, **k: "Hobbit"
+def again(shown, m=80):
+    n0["n"] = 0; amazon_buy._soldout_n.clear()
+    for _ in range(m):
+        amazon_buy._retry_now("B0GXC89N66", {"id": "amazon_hobbit"}, "sold out", shown); t = time.time()
+        while amazon_buy._retrying and time.time() - t < 3: time.sleep(.002)
+    return n0["n"]
+say("A4 the main buying browser: 60 times in a row for 'sold out', 5 for anything that only resembles it", (again(True), again(False)) == (60, 5), (again(True), again(False)))
 print(f"{sum(R)} of {len(R)} passed"); os._exit(0 if all(R) else 1)

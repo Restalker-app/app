@@ -9,8 +9,19 @@
 - A button takes you back to the top of the list.
 - Best Buy: the central products carry Best Buy's own product number, so their pages can be read there.
 - Sharing the app opens its page in Google Play.
-- Buying: each phone or tablet is set to *Buys* or *Only watches*, for itself only. "Instead of PC" is gone: a tablet can no
-  longer switch off the PC's buying. Only one order is placed, whichever device gets there first.
+- Who buys: every device that is set to buy checks out at the same moment - none waits for another or can stop it, so more than
+  one can get through. Settings, Linked devices: All devices, Phones only, PC only, or a switch for each one, the PC too. You can
+  set all of them from any device. Nobody buying is fine too.
+- Your PC's restock signals reach every phone and tablet that buys, not only one of them.
+- "Sold out" at Amazon's checkout while the page still shows it for sale: the app presses again at once, as long as it is shown.
+- After a restock the product is watched closely for a few minutes, also while Amazon refuses the quick look. Your PC's likely
+  restock hours are used here too.
+- At a store your devices share one cart. They tell each other what is in it, and a second piece in it no longer stops the order.
+- Signing in to a store switches buying on there. A store you switched off stays off.
+- Trackers: every tracker has its row in Settings, and its name opens its app - to sign in or change its alerts.
+- An alert when Amazon starts selling a watched product by invitation.
+- Folding phones: folding, turning or splitting the screen keeps what you typed and where you were.
+- Fixed: the app could stop with an error after Android had closed it in the background.
 - Discord: if a tracker alerts you in a Discord server, switch Discord on in Settings, Trackers on this phone. It is off until
   you do. Restalker's own posts are not passed round again.
 

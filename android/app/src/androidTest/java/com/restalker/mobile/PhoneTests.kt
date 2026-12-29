@@ -438,7 +438,23 @@ class PhoneTests {
 
     @Test fun t8a_trap_priceHigherAtCheckout() = trap("price", { it.checkoutPrice = 149.99 }) { it.status.startsWith("NOT BOUGHT") }
     @Test fun t8b_trap_shippingOver20() = trap("shipping", { it.shipping = 25.0 }) { it.status.contains("shipping") }
-    @Test fun t8c_trap_soldOutAtCheckout() = trap("soldout", { it.soldOutAtCheckout = true }) { it.status.contains("unavailable", true) || it.status.contains("out of stock", true) }
+/** 1.1.21 (the owner's tablet, 2026-12-28 08:42: the page showed the box for sale 12 times in 5 minutes while the checkout said "sold
+     *  out" - pieces come back one by one): the REAL page part meets those words again and again; it presses again at once, and the moment
+     *  a piece is there it is bought - one order, and nothing is asked of you meanwhile. */
+    @Test fun t8c_soldOutAtCheckout_pressedAgainAtOnce_untilAPieceIsThere() {
+        site.soldOutAtCheckout = true
+        start(false, true, Product(id = "tr", asin = "B0TEST0001", cap = 120.0, buy = true, watch = true))
+        fun tries() = RkApp.store().log().count { it.contains("says the product is unavailable / out of stock") && it.contains("not bought") }
+        val many = waitFor(200_000) { tries() >= 5 }
+        assertTrue("pressed again and again (${tries()}): ${tail()}", many)
+        assertEquals("no order while sold out", 0, site.places)
+        assertTrue("no wait because of it", p("B0TEST0001").lockedUntil <= System.currentTimeMillis())
+        site.soldOutAtCheckout = false
+        val ok = waitFor(120_000) { p("B0TEST0001").purchased }
+        dumpLog("t8_soldout")
+        assertTrue("bought when a piece is there (${p("B0TEST0001").status}): ${tail()}", ok)
+        assertEquals("one order", 1, site.places)
+    }
     @Test fun t8d_trap_otherItemInOrder() = trap("extra", { it.extraItem = true }) { it.status.startsWith("NOT BOUGHT") }
     @Test fun t8e_trap_signInAtCheckout() = trap("signin", { it.signinAtCheckout = true }) { it.status.contains("sign in", true) }
 
