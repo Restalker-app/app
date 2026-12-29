@@ -11,7 +11,7 @@ ab._save = lambda: None
 ab._name = lambda u, p=None, t=None: "Star Trek Beam Me Up Bundle"
 A = "B0H6H8KS14"; AMZ = "ATVPDKIKX0DER"
 ab._settings.update(armed=[A], rest={}, limit={}, limit_at={})
-retried = []; ab._retry_now = lambda u, t, why: retried.append((u, why)); failed = []; ab._failed = lambda u, why="": failed.append(u)
+retried = []; ab._retry_now = lambda u, t, why, *more: retried.append((u, why)); failed = []; ab._failed = lambda u, why="": failed.append(u)
 ab._co_forget = lambda a: None; ab._multi_hold = lambda v: None; ab.orders_refresh = lambda *a, **k: None
 
 class Eng:                      # a stand-in for the connected buying engine

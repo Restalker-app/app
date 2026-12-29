@@ -297,8 +297,7 @@ j3 = {"group": "hobbit|box", "key": "bb-link-7"}; multibuy._relay_release_job(j3
 sys.modules["relay"] = sys.modules.pop("relay_real")
 check("F7 ... and gives it back when it ends: bought keeps your other devices out, anything else frees the product at once; a job that never held it does nothing",
       rel == [("B0HOBBIT01", "bought"), ("B0HOBBIT01", "failed")] and "_lock_asin" not in j1, rel)
-check("F8 the lock is asked at the Place-order turn of every store, and released in the checkout's own 'finally'", "a = job[\"key\"] if \":amz:\" in owner else _lock_asin(job)" in msrc and "_relay_release_job(job)" in msrc
-      and "multibuy.GROUP_ASIN = _group_asin" in src("amazon_buy.py"))
+check("F8 (v175) nobody is asked at the Place-order turn: every device of yours orders on its own", msrc.count("_relay_claim(") == 1, msrc.count("_relay_claim("))
 check("F9 a product without an Amazon listing has no lock number: its store checkout goes on as before (never locked out)", amazon_buy._group_asin("") is None and amazon_buy._group_asin("no such product") is None)
 
 # ---------------------------------------------------------------- G: Add all / Add newest MTG products

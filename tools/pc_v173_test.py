@@ -116,6 +116,6 @@ bad = ["https://github.com/someone/app/releases/download/mobile-v1.1.20/restalke
 ok("N1 only a release of the project itself is named to the user", bool(rx) and all(re.fullmatch(rx, g) for g in good) and not any(re.fullmatch(rx, b) for b in bad), rx)
 
 # versions: every program file says v173
-ok("V1 every file is v174", app.KIT_VERSION == "v174" and home.VERSION == "v174" and all(v == "v174" for v in app.file_versions().values()), {k: v for k, v in app.file_versions().items() if v != "v174"})
+ok("V1 every file says the program's version", home.VERSION == app.KIT_VERSION and all(v == app.KIT_VERSION for v in app.file_versions().values()), {k: v for k, v in app.file_versions().items() if v != app.KIT_VERSION})
 print(f"\n{N[0]} passed, {N[1]} failed")
 sys.exit(1 if N[1] else 0)

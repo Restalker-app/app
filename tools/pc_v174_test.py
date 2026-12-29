@@ -128,7 +128,7 @@ bf.INSTALLS["camoufox"].update(state="not installed yet", tried=False)
 ok("P1 a part put in place this week is not installed again at the next start", bf.start_engine_install("camoufox") is False and bf.INSTALLS["camoufox"]["state"] == "ready")
 json.dump({"camoufox": time.time() - 8 * 86400}, open(bf.INSTALL_STAMP, "w")); bf.INSTALLS["camoufox"].update(state="not installed yet", tried=False)
 ok("P2 after a week it is brought up to date", bf.start_engine_install("camoufox", runner=lambda c: (ran.append(c), (0, ""))[1]) is True); time.sleep(0.5)
-ok("P3 ... with the built-in browser its library then asks for", ran[-1] == ["-m", "playwright", "install", "chromium"] and len(ran) == 3, ran)
+ok("P3 ... with the built-in browser its library then asks for", ran[-1][:4] == ["-m", "playwright", "install", "chromium"] and len(ran) == 3, ran)
 have = [False]; ran.clear(); lg = []
 ok("P4 a broken browser library is put back", bf.mend_library(lg.append, lambda c: (ran.append(c), have.__setitem__(0, True), (0, ""))[2], lambda n: have[0]) is True and ran[0][:4] == ["-m", "pip", "install", "--force-reinstall"] and "back" in lg[-1])
 ok("P5 a whole one is left alone", bf.mend_library(lg.append, lambda c: 1 / 0, lambda n: True) is False)

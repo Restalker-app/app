@@ -438,7 +438,23 @@ class PhoneTests {
 
     @Test fun t8a_trap_priceHigherAtCheckout() = trap("price", { it.checkoutPrice = 149.99 }) { it.status.startsWith("NOT BOUGHT") }
     @Test fun t8b_trap_shippingOver20() = trap("shipping", { it.shipping = 25.0 }) { it.status.contains("shipping") }
-    @Test fun t8c_trap_soldOutAtCheckout() = trap("soldout", { it.soldOutAtCheckout = true }) { it.status.contains("unavailable", true) || it.status.contains("out of stock", true) }
+/** 1.1.21 (the owner's tablet, 2026-12-28 08:42: the page showed the box for sale 12 times in 5 minutes while the checkout said "sold
+     *  out" - pieces come back one by one): the REAL page part meets those words again and again; it presses again at once, and the moment
+     *  a piece is there it is bought - one order, and nothing is asked of you meanwhile. */
+    @Test fun t8c_soldOutAtCheckout_pressedAgainAtOnce_untilAPieceIsThere() {
+        site.soldOutAtCheckout = true
+        start(false, true, Product(id = "tr", asin = "B0TEST0001", cap = 120.0, buy = true, watch = true))
+        fun tries() = RkApp.store().log().count { it.contains("says the product is unavailable / out of stock") && it.contains("not bought") }
+        val many = waitFor(200_000) { tries() >= 5 }
+        assertTrue("pressed again and again (${tries()}): ${tail()}", many)
+        assertEquals("no order while sold out", 0, site.places)
+        assertTrue("no wait because of it", p("B0TEST0001").lockedUntil <= System.currentTimeMillis())
+        site.soldOutAtCheckout = false
+        val ok = waitFor(120_000) { p("B0TEST0001").purchased }
+        dumpLog("t8_soldout")
+        assertTrue("bought when a piece is there (${p("B0TEST0001").status}): ${tail()}", ok)
+        assertEquals("one order", 1, site.places)
+    }
     @Test fun t8d_trap_otherItemInOrder() = trap("extra", { it.extraItem = true }) { it.status.startsWith("NOT BOUGHT") }
     @Test fun t8e_trap_signInAtCheckout() = trap("signin", { it.signinAtCheckout = true }) { it.status.contains("sign in", true) }
 
@@ -700,14 +716,14 @@ class PhoneTests {
             assertTrue("posted", c.responseCode in 200..299); c.disconnect()
         }
         val now0 = System.currentTimeMillis()
-        // 2.3: THIS device chose "Instead of PC" itself (each device its own choice); the PC hands Amazon over (amz = false, hand = true)
-        RkApp.store().setSettings { it.copy(buyMode = "phone", buyModeAt = now0) }
+        // an older PC (v134 to v174) that hands Amazon over (amz = false, hand = true); this device buys
+        RkApp.store().setSettings { it.copy(buyMode = "both", buyModeAt = now0) }
         post(ch, linkedMapOf("v" to 1, "d" to "d-test", "r" to "desktop", "at" to now0 / 1000.0, "amz" to false, "hand" to true,
             "bm" to "pc", "bmAt" to now0 / 1000.0 + 60, "items" to emptyList<Any>()))
         assertTrue("the PC's word arrived", waitCycle(90_000) { DeskLink.get().cycle(); DeskLink.get().pcHanded() })
-        assertEquals("a choice from the PC does not change this device", "phone", RkApp.store().settings().buyMode)
+        assertEquals("a choice from the PC does not change this device", "both", RkApp.store().settings().buyMode)
         assertTrue("the PC does not buy on Amazon", !DeskLink.get().desktopBuys())
-        assertTrue("says so", DeskLink.get().state().second.contains("signals this device"))
+        assertTrue("says so", DeskLink.get().state().second.contains("the PC only watches"))
         val pr = Product(id = "go1", asin = "B0TEST0001", cap = 120.0, buy = true, watch = true, lastCheck = System.currentTimeMillis())
         start(false, true, pr)
         RkApp.store().update("go1") { it.copy(lastCheck = System.currentTimeMillis()) }          // (not due for its own look for a minute)
@@ -720,14 +736,11 @@ class PhoneTests {
         assertTrue("bought at once after the PC's signal", bought)
         assertTrue("the log says why", RkApp.store().log().any { it.contains("the PC saw it in stock") })
         assertEquals("one order", 1, site.places)
-        // the PC's checkout news is kept for Who buys = both
-        post("$ch-go", linkedMapOf("v" to 1, "d" to "d-test", "r" to "desktop", "at" to System.currentTimeMillis() / 1000.0, "res" to mapOf("a" to "B0TEST0009", "k" to "failed")))
-        assertTrue("PC news kept", waitFor(30_000) { GoListener.verdict("B0TEST0009")?.first == "failed" })
-        // the heartbeat with this phone's choice reached the go channel (read from outside, as the PC does)
-        val hb = java.net.URL("https://ntfy.sh/$ch-go/json?poll=1&since=all").readText().lines().mapNotNull { com.restalker.mobile.core.MiniJson.obj(it) }
-            .mapNotNull { com.restalker.mobile.core.LinkCrypto.unseal(sec, it["message"] as? String) }.map { com.restalker.mobile.core.MiniJson.obj(it)!! }
-            .filter { it["r"] == "phone" && it["hb"] != null }
-        assertTrue("heartbeat with the choice", hb.any { it["bm"] == "phone" })
+        // 1.1.21: what the PC does with a store's cart is heard the moment it does it (your devices share that cart)
+        val t1 = System.currentTimeMillis()
+        post("$ch-go", linkedMapOf("v" to 1, "d" to "d-test", "r" to "desktop", "at" to t1 / 1000.0, "news" to mapOf("k" to "added", "s" to "target", "a" to "B0TEST0009", "n" to 1)))
+        assertTrue("the PC's cart news heard", waitFor(30_000) { com.restalker.mobile.core.CartNews.inCart("target", "B0TEST0009", t1 - 60_000, System.currentTimeMillis()) })
+        assertTrue("... and told to it", DeskLink.get().tellNews("adding", "target", "B0TEST0001", 1) || !DeskLink.get().othersBuy())
         GoListener.stop()
         DeskLink.get().unlink()
     }

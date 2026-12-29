@@ -117,6 +117,11 @@ else
     tail -3 monkey.txt
     if grep -q "$first" monkey.txt; then echo "THE SYSTEM RESTARTED AT THE SAME TAP AGAIN"; fi
   fi
+  # 1.1.21: another program of the phone crashed (Google's own keyboard, once) and the tap tool stopped there - not Restalker: the taps once more
+  if ! grep -q "Monkey finished" monkey.txt && grep -q "CRASH: " monkey.txt && ! grep -q "CRASH: $P\|ANR in $P" monkey.txt && ! adb shell run-as $P test -s files/crash.txt 2>/dev/null; then
+    echo "(another program of the phone crashed: $(grep -m1 -o "CRASH: [^ ]*" monkey.txt) - the same taps once more)"
+    adb shell monkey -p $P --pct-syskeys 0 --pct-appswitch 5 --throttle 120 -s 4242 -v 3000 > monkey.txt 2>&1; tail -3 monkey.txt
+  fi
   if ! grep -q "Monkey finished" monkey.txt; then echo "RANDOM TAPS DID NOT FINISH (the virtual phone dropped off?)"; fail=1
     # 2.3: show why (an app crash / freeze, or the phone's own system) - the evidence file is not readable from outside the run
     grep -n -B3 -A25 "CRASH\|ANR in\|System appears\|Monkey aborted" monkey.txt | head -80
@@ -209,6 +214,20 @@ if [ "$EDITION" = "play" ] && up; then
   if [ -s store/restalker-background-watching.mp4 ] && grep -q "^OK (1 test)" instrument_demo.txt; then echo "store film: recorded ($(stat -c %s store/restalker-background-watching.mp4) bytes)"
   else echo "STORE FILM NOT RECORDED"; cat screenrecord.txt 2>/dev/null | head -5; fi
   adb shell am force-stop $P 2>/dev/null || true
+  # 1.1.21 (Google Play, from April 2027: three pictures of a folding phone - its inner screen 1:1 and 4:3, its outer screen 10:16 -
+  # plus two of an ordinary one): the same pictures' test on screens of those shapes. Never fails the job.
+  echo "=== the folding phone's pictures"
+  for f in "1x1 1920x1920 360 store_1_watch" "4x3 2048x1536 340 store_3_product" "outer 1080x1728 420 store_2_list"; do
+    set -- $f
+    adb shell wm size $2; adb shell wm density $3; sleep 6; up || break
+    adb shell dumpsys deviceidle whitelist +$P >/dev/null 2>&1 || true
+    timeout 240 adb shell am instrument -w -r -e debug false -e demo 1 -e shotTag _$1 -e class $P.ScreenTests#z98_store_shots $P.test/androidx.test.runner.AndroidJUnitRunner > instrument_fold.txt 2>&1
+    adb shell dumpsys deviceidle whitelist -$P >/dev/null 2>&1 || true
+    adb exec-out run-as $P cat files/shots/$4_$1.png > store/restalker-fold-$1.png 2>/dev/null
+    if [ "$(identify -format '%wx%h' store/restalker-fold-$1.png 2>/dev/null)" = "$2" ]; then echo "fold picture $1: OK ($2)"; echo "=== FOLD $1 $(convert store/restalker-fold-$1.png -quality 82 jpg:- | base64 -w0)"
+    else echo "FOLD PICTURE $1 NOT TAKEN"; rm -f store/restalker-fold-$1.png; grep -E "^OK|FAILURES" instrument_fold.txt; fi
+  done
+  adb shell wm size reset; adb shell wm density reset; sleep 6; up || true
 fi
 # (last: changing the screen size has made the virtual phone drop off afterwards - nothing after this needs it)
 echo "=== big text, small screen"
@@ -247,7 +266,11 @@ if [ "$EDITION" = "play" ] && [ -f apk/outputs/apk/play/app-play.apk ]; then
     adb shell svc wifi disable; adb shell svc data disable; adb shell cmd connectivity airplane-mode enable 2>/dev/null || true; sleep 3
     adb shell monkey -p $P -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; sleep 20
     if adb shell pidof $P >/dev/null 2>&1; then echo "packed app: started and running"; else echo "THE PACKED APP DID NOT STAY RUNNING"; fail=1; fi
+    # (1.1.21: the same false alarm for the fourth time - the tool pulls the phone's own status bar down, taps the CLOCK there, may not open
+    #  the clock app, and the phone then has no window to give the next tap to. The status bar can not be pulled down during this test.)
+    adb shell cmd statusbar disable-for-setup true 2>/dev/null || true
     adb shell monkey -p $P --pct-syskeys 0 --pct-appswitch 5 --throttle 120 -s 777 -v 2500 > monkey_packed.txt 2>&1
+    adb shell cmd statusbar disable-for-setup false 2>/dev/null || true
     tail -3 monkey_packed.txt
     adb logcat -d -v time > packed_logcat.txt 2>/dev/null || true
     if grep -A4 "FATAL EXCEPTION" packed_logcat.txt | grep -q "Process: $P" || grep -q "CRASH: $P\|ANR in $P" monkey_packed.txt; then

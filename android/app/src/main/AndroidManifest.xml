@@ -18,6 +18,7 @@
         <!-- 1.1.19: the tracker apps Restalker names itself (Settings shows the ones that are installed) -->
         <package android:name="com.trackalacker.app" />
         <package android:name="com.pricklyfish.hotstock" />
+        <package android:name="com.discord" />
     </queries>
 
     <application
@@ -32,6 +33,8 @@
         <activity
             android:name=".ui.MainActivity"
             android:exported="true"
+            android:theme="@style/Rk"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|layoutDirection"
             android:launchMode="singleTop"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
@@ -57,7 +60,7 @@
         <activity
             android:name=".ui.BrowserActivity"
             android:exported="false"
-            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden" />
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|layoutDirection" />
 
         <service
             android:name=".WatchService"

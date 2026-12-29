@@ -73,11 +73,11 @@ def say(n, ok, more=""):
 
 # ---------------------------------------------------------------- A. which browsers take the way through the list (no browser needed)
 D0 = dict(multibuy._direct)
-say("A1 at first three of the five other browsers take the way through the offers list; two keep to the product page",
-    [k for k in multibuy.KINDS if multibuy.direct_wanted(k)] == ["chrome", "stealth", "camoufox"], [k for k in multibuy.KINDS if multibuy.direct_wanted(k)])
+say("A1 (v175) one of the five other browsers takes the way through the offers list, as an extra; four open the product page",
+    [k for k in multibuy.KINDS if multibuy.direct_wanted(k)] == ["stealth"], [k for k in multibuy.KINDS if multibuy.direct_wanted(k)])
 logs = []; multibuy._log = logs.append
 for _ in range(3): multibuy._direct_result("ok")
-say("A2 once it has reached Place your order three times, every one of the five takes it", all(multibuy.direct_wanted(k) for k in multibuy.KINDS))
+say("A2 once it has reached Place your order three times, three do - never all: the product page stays a way in", [k for k in multibuy.KINDS if multibuy.direct_wanted(k)] == ["chrome", "stealth", "camoufox"])
 multibuy._direct_result("route", "x"); multibuy._direct_result("route", "x")
 say("A3 two times in a row that Amazon did not open the checkout that way do not switch it off yet", multibuy.direct_wanted("chrome") and multibuy._direct["off_until"] == 0)
 multibuy._direct_result("route", "Amazon did not open its checkout")

@@ -58,6 +58,9 @@ object TrackerMatch {
         "amazon\\.[a-z.]{2,6}/(?:[^\\s/?#]+/)?(?:dp|gp/product|gp/aw/d|gp/offer-listing)/|\\ba\\.co/", RegexOption.IGNORE_CASE)
     fun looksLikeAlert(text: String): Boolean = ALERT.containsMatchIn(text.take(4000))
 
+    /** 1.1.21: a post of Restalker itself (its Discord server, a restock it told already): not a tracker's news - it would go round in circles. */
+    fun ownEcho(pkg: String, text: String): Boolean = pkg.contains("discord") && text.contains("restalker", ignoreCase = true)
+
     /** The tracker's name as it is shared: letters, digits and a few signs only; never anything of the alert's text. */
     fun cleanName(label: String): String = label.replace(Regex("[^A-Za-z0-9 ._+&'-]"), "").trim().take(40)
 }
@@ -73,6 +76,8 @@ object TrackerMatch {
  */
 object TrackerApps {
     val BUILT_IN: List<Pair<String, String>> = listOf("com.trackalacker.app" to "TrackaLacker", "com.pricklyfish.hotstock" to "HotStock")
+    /** 1.1.21: apps with tracker alerts AND private talk: offered with the switch off. */
+    val OFFERED: List<Pair<String, String>> = listOf("com.discord" to "Discord")
     /** 1.1.20: ... and the ones the central settings name (a tracker app can be added for everyone without a new version). */
     val ALL: List<Pair<String, String>> get() = (BUILT_IN + Central.trackerApps()).distinctBy { it.first }
     private fun more(t: String): Boolean = Central.trackerWords().any { t.lowercase().contains(it) }

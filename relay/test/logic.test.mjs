@@ -133,14 +133,14 @@ test("the permanent download addresses forward to the current files, and to noth
   assert.ok(L.linkDone(true, "sam").includes("Approved by sam") && L.linkDone(false, "sam").includes("Rejected"));
 });
 
-test("daily summary: MSRP or less only, devices, allowance", () => {
+test("daily summary: MSRP or less only, devices, nothing about the relay's own use", () => {
   const ms = new Map([["X", 100], ["Y", 50]]);
   const evs = [{ a: "X", s: "Amazon", p: 100, n: 2, first_at: now - 3600_000 }, { a: "X", s: "Amazon", p: 149, n: 4, first_at: now - 7200_000 },
     { a: "Y", s: "Walmart", p: 49.5, n: 1, first_at: now - 10 * 3600_000 }, { a: "Z", s: "Target", p: 5, n: 5, first_at: now - 3600_000 }, { a: "Y", s: "Target", p: 50, n: 5, first_at: now - 30 * 3600_000 }];
-  const t = L.dailySummary(evs, 4, now, ms, L.allowanceLine({ pct: 3.2 }));
+  const t = L.dailySummary(evs, 4, now, ms);
   assert.match(t, /MSRP or less: \*\*2\*\* \(confirmed by 2\+ devices: \*\*1\*\*\)/);
   assert.match(t, /By store: Amazon 1 · Walmart 1/);
-  assert.match(t, /checking: \*\*4\*\*/); assert.match(t, /allowance used: \*\*3\.2%\*\*/);
+  assert.match(t, /checking: \*\*4\*\*/); assert.ok(!/allowance|relay|free/i.test(t), t);      // (the owner, 2026-12-28: members should not see that)
 });
 test("announced at MSRP or less only - never without a known price", () => {
   assert.ok(L.atMsrp(455.88, 455.88)); assert.ok(L.atMsrp(388.93, 455.88)); assert.ok(!L.atMsrp(455.90, 455.88));
@@ -460,4 +460,9 @@ test("store pages corrected in the central list reach every app: only marked one
   // no Best Buy page of the central list is left without its number: a phone never has to learn one from Best Buy's page
   for (const p of c.products) for (const x of p.sx || []) if (x.s === "Best Buy") assert.match(x.u, /skuId=\d+|\/sku\/\d+/, p.n);
   assert.deepEqual(L.catalogFixes([{ a: "A", sx: [{ s: "Best Buy", u: "https://x" }, { s: "TCGplayer", u: "https://x", fx: 5 }, { s: "Target", u: "http://x", fx: 5 }] }]), []);
+});
+
+test("a linked group's fast channel takes the shared cart's news in a busy restock; the ordinary one keeps its limit", () => {
+  const c = "rkl-" + "a".repeat(24);
+  assert.equal(L.rateOf(c), 120); assert.equal(L.rateOf(c + "-go"), 360); assert.ok(L.CH_LINK.test(c + "-go"));
 });

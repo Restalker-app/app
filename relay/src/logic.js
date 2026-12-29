@@ -125,8 +125,8 @@ export function atMsrp(price, msrp) {
   return price != null && msrp != null && Number.isFinite(p) && Number.isFinite(m) && m > 0 && p <= m + 0.005;
 }
 
-/** The last 24 hours in one message. [events]: what was spotted, [msrp]: Map product -> regular price, [use]: the allowance line. */
-export function dailySummary(events, devices, now, msrp, use) {
+/** The last 24 hours in one message. [events]: what was spotted, [msrp]: Map product -> regular price. */
+export function dailySummary(events, devices, now, msrp) {
   const day = events.filter(e => now - e.first_at <= 24 * 3600_000);
   const fair = msrp ? day.filter(e => atMsrp(e.p, msrp.get(e.a))) : day;
   const conf = fair.filter(e => e.n >= CONFIRM_DEVICES);
@@ -134,7 +134,7 @@ export function dailySummary(events, devices, now, msrp, use) {
   for (const e of fair) byStore[e.s] = (byStore[e.s] || 0) + 1;
   const stores = Object.entries(byStore).sort((x, y) => y[1] - x[1]).map(([s, n]) => `${s} ${n}`).join(" · ") || "none";
   return `**The last 24 hours**\nRestocks at MSRP or less: **${fair.length}** (confirmed by 2+ devices: **${conf.length}**)\nBy store: ${stores}\n` +
-    `Restalker devices checking: **${devices}**` + (use ? `\n${use}` : "");
+    `Restalker devices checking: **${devices}**`;
 }
 
 // ---- how long each device really checked (2026-12-22, owner: the summary showed 80 devices, there were about a dozen - test phones and
@@ -160,7 +160,6 @@ export function allowance(work) {
   const rows = w.rows || 0;
   return { req: Math.ceil(req), rows, pct: Math.round(Math.max(req, rows) / FREE_DAY * 1000) / 10 };
 }
-export const allowanceLine = u => `Relay's free daily allowance used: **${u.pct}%**`;
 /** The warning step just reached (50 or 80), or 0. [told] = the highest one already told today. */
 export const allowanceStep = (pct, told) => { const s = pct >= 80 ? 80 : pct >= 50 ? 50 : 0; return s > (Number(told) || 0) ? s : 0; };
 
@@ -513,6 +512,10 @@ export const CH_KEEP_MS = 12 * 3600_000, CH_KEEP_N = 80;            // a link ch
 export const GO_KEEP_MS = 2 * 3600_000, GO_KEEP_N = 200;            // its fast channel: 2 hours
 export const CROWD_KEEP_MS = 2 * 3600_000;
 export const CH_RATE = 120;                                         // posts per channel per 10 minutes (a refused post goes over ntfy)
+// (2026-12-28: your devices tell each other what they do with a store's shared cart, the moment they do it - in a busy restock that is
+//  more than 120 lines in 10 minutes for a PC and two phones, and the "look now" signals share that channel)
+export const GO_RATE = 360;
+export const rateOf = ch => (/-go$/.test(ch) ? GO_RATE : CH_RATE);
 export const SYNC_RATE = 150;                                       // rounds per device per 10 minutes (usual: 10)
 export const SYNC_CHANNELS = 4, SYNC_ROWS = 60;
 export const SEEN_WRITE_MS = 8 * 60_000;                            // "I am here" is written at most this often per device

@@ -374,14 +374,6 @@ object Relay {
     }
     @Volatile private var syncTry = 0L
 
-    /** The race (engine thread): true = this device may place the order, false = another of your devices has it, null = not asked. */
-    fun lock(asin: String): Boolean? {
-        val g = DeskLink.get().lockGroup() ?: return null
-        val r = call("POST", "/v1/lock", mapOf("c" to device(), "g" to g, "a" to asin), timeoutMs = 4_000) ?: return null
-        if (r["ok"] != true) return null
-        return r["granted"].asBool()
-    }
-
     /** 1.1.8: a tracker app the user chose alerted for a watched product - which tracker, which product (nothing else; Trackers.heard). */
     fun tracker(asin: String, name: String, price: Double? = null) {
         if (!enabled) return
@@ -404,11 +396,6 @@ object Relay {
         s.log("Notice from Restalker: $title - $text")
         try { Notifier.notice(RkApp.app, id, title, text) } catch (e: Exception) { }
         try { RkApp.changed() } catch (e: Exception) { }
-    }
-
-    fun release(asin: String, result: String) {
-        val g = DeskLink.get().lockGroup() ?: return
-        Thread({ call("POST", "/v1/release", mapOf("c" to device(), "g" to g, "a" to asin, "result" to result)) }, "relay-release").start()
     }
 
     /** (owner, 2026-11-19: reports from everyone go to Discord, compiled once a day - only the owner's devices send theirs directly) */

@@ -3,7 +3,6 @@
 # built-in browser), its saved data and its link messages are read by name, and a crash report must be readable as it is. What R8
 # shrinks and renames is the libraries the app carries (the screen toolkit, the QR code reader, Kotlin's own library): that is where
 # the size and the speed are. The unpacking file (mapping.txt) goes into the bundle by itself.
--keep class com.restalker.mobile.** { *; }
 -keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod,SourceFile,LineNumberTable
 -keepclassmembers class * { @android.webkit.JavascriptInterface <methods>; }
 -dontwarn com.google.zxing.**

@@ -438,7 +438,7 @@ export class Hub {
   async chPost(ch, req) {
     if (!L.CH_LINK.test(ch)) return json({ ok: false, error: "channel" }, 400);
     const ip = req.headers.get("cf-connecting-ip") || "?";
-    if (this.memHit("chip:" + ip, 400) || this.memHit("ch:" + ch, L.CH_RATE)) return json({ ok: false, error: "too many" }, 429);
+    if (this.memHit("chip:" + ip, 400) || this.memHit("ch:" + ch, L.rateOf(ch))) return json({ ok: false, error: "too many" }, 429);
     const len = Number(req.headers.get("content-length") || 0);
     if (len > L.CH_MAX_BYTES) return json({ ok: false, error: "too long" }, 413);
     const m = await req.text();
@@ -564,7 +564,7 @@ export class Hub {
     if (!m) return;
     try {
       if (m.kind === "post") {
-        if (this.memHit("ch:" + m.ch, L.CH_RATE)) { ws.send(JSON.stringify({ t: "no", why: "too many" })); return; }
+        if (this.memHit("ch:" + m.ch, L.rateOf(m.ch))) { ws.send(JSON.stringify({ t: "no", why: "too many" })); return; }
         const id = this.chStore(m.ch, m.m, now, ws);
         ws.send(JSON.stringify({ t: "ok", ch: m.ch, id: String(id) }));
       } else if (m.kind === "here") {
@@ -896,8 +896,7 @@ export class Hub {
     const part = async (name, fn) => { try { return await fn(); } catch (e) { this.note(`! daily ${name}: ` + String(e).slice(0, 100)); return null; } };
     const evs = this.sql.exec("SELECT a, s, p, n, first_at FROM events WHERE first_at > ?", now - 24 * 3600_000).toArray();
     const devs = this.checking(now);
-    const yest = this.countsOut()[new Date(now - 86400_000).toISOString().slice(0, 10)];
-    await part("summary", () => this.say(ch.daily_summary, L.dailySummary(evs, devs, now, new Map(prods.filter(p => p.ms).map(p => [p.a, p.ms])), yest ? L.allowanceLine(L.allowance(yest)) : "")));
+    await part("summary", () => this.say(ch.daily_summary, L.dailySummary(evs, devs, now, new Map(prods.filter(p => p.ms).map(p => [p.a, p.ms])))));      // (2026-12-28: the relay's own use is not for members - the staff channel is told at 50 % and 80 %)
     // (weekly - Mondays - not the same seven days again every morning: logic.js moversDue)
     let mv = null;
     await part("movers", async () => {

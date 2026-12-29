@@ -75,7 +75,22 @@ Click a product's name to see its restocks, newest first: date and time, store a
 
 A price cap below the product's MSRP + 5 % gets a small amber note under it: a store pricing it a little above MSRP is then not bought. The note only points it out; your cap is never changed.
 
-**Trackers** lists the restock trackers (TYPA, TrackaLacker, HotStock, NowInStock, Discord), grouped by how they reach the program, each with an on/off switch. Trackers only make the program look sooner; it always buys from its own reading of the store. A switch changed while watching takes effect at the next Start watching.
+**Trackers** lists the restock trackers, each with an on/off switch. They only make the program look sooner; the store's own page decides. The public ones need nothing from you. Press a tracker's name or its status to open it: your own accounts (TrackaLacker, HotStock, Discord) open in the window that holds their sign-in, so you can see whether you are signed in, sign in, or change their notifications. Close the window or press **Done** when you are finished. In the app a tracker's name opens its app: **Settings** > **Trackers on this phone**.
+
+**Discord alerts from other trackers** come in through your phone: in Discord, set the tracker's alert channel to notify you of all messages; in the Restalker app, **Settings** > **Trackers on this phone**, switch **Discord** on. An alert that names one of your products is passed to all your devices.
+
+**Activity** has one line per restock (who saw it, when the checkout started, how it ended) and one per purchase.
+
+**Restalker opens in its own window** (PC), and **Close** closes it. If you use it in an ordinary browser tab, that tab stays open: browsers do not let a page close a tab.
+
+**New in app 1.1.21 and PC v174 / v175:**
+
+- **Favorites**: tap the heart on a product. The *Favorites* view shows only those.
+- **Move to set**: on a product's page (app) or line (PC), and when you add a product. It changes where the product is shown, nothing else. Hearts and sets are the same on every linked device.
+- **On a line of its own** (PC): a product sold on two pages of one store can stand on two lines, each with its own checks and switches.
+- **Watch hours** and **Snooze 3 h** (PC): when Restalker watches, and a pause for restock messages.
+- **Newer sets are checked more often.** A set out for less than a year gets its full share of checks, each further year half of that, never less than an eighth. A product that restocks at your price gets the full share again for 24 hours.
+- **Arrow button**: back to the top of a long list.
 
 **Browsers** lists every browser the program runs, what it does now, what it costs your PC and how many purchases it made. On a slower PC, switch off some of the other buying browsers (Chrome, Edge, Hidden Chrome, Firefox, Camoufox) to save processor and memory. The buying browser and the store reader always stay on.
 
@@ -98,7 +113,7 @@ Keep your phone's ntfy name private: whoever can read your messages could also p
 
 ## Purchases and Problems
 
-**Purchases** (top bar) lists every purchase, newest first: when, store, product, price, order number, which browser bought it, and a link to that store's order list. It is kept for good in **purchases.csv** in the Restalker folder.
+**Purchases** (top bar) lists every purchase, newest first: when, store, product, price and its order number, which opens the order at the store. It is kept for good in **purchases.csv** in the Restalker folder.
 
 **Problems** (top bar) shows only what needs you right now, each with its button: shipping waiting for your OK, a card code, a store's person check or password, an order whose result is unknown, a store you are not signed in to. A solved problem disappears by itself, so the button goes back to *Problems: none*. Below it are the earlier problems and, folded away, the routine activity (checkouts, sold out, tried again).
 
@@ -112,7 +127,7 @@ Press **Copy** in the top bar and choose one of two copies. Both download as one
 | Product list (links, price caps) | your choice | yes |
 | Tracker list | yes | yes |
 | Table switches, settings, what is set to Buy | no | yes |
-| Phone and Discord set-up | no (Discord channel: your choice) | yes |
+| Phone link | no | yes |
 | Purchases and history | no | yes |
 | Store sign-ins and card code | no | no: they are locked to this PC; type them in once on the other PC |
 | Browsers' sign-ins | no | no: sign in to each store once on the other PC |
@@ -127,9 +142,9 @@ Next to the version number at the top is the update button. It says **Check for 
 
 ## The phone app and linked devices
 
-Restalker Mobile (Android) watches Amazon on its own and buys there too. Link it with the PC and both hold the same products, and only one of them orders a product.
+Restalker Mobile (Android) watches Amazon on its own and buys there too. Link it with the PC and both hold the same products. You choose which of your devices buy: all of them, only the phones, only the PC, or none.
 
-From app version 1.1.11 it also looks at Target, Walmart, Best Buy and GameStop for the products that are sold there, and tells you. It buys at one of them only after you signed in to that store in the app and switched it on: **Settings** > **Other stores** (all four are off until you do). While a linked PC buys, the PC does these stores and the phone only tells you.
+From app version 1.1.11 it also looks at Target, Walmart, Best Buy and GameStop for the products that are sold there, and tells you. It buys at a store once you are signed in there in the app: **Settings** > **Other stores**. Switch a store off to only be told. A store you switched off stays off.
 
 1. On the PC press **Phone** (top right). It shows a code.
 2. In the app: **Settings** > **Linked devices** > **Scan a QR code**, and point the phone at the code. (No camera? **Type the code**.)
@@ -141,9 +156,10 @@ Started with the phone first? In the app, **Settings** > **Linked devices** > **
 
 | Choice | What that device does |
 | --- | --- |
-| PC only | Watches and tells you; it buys only if the PC stops (unless you switch that off) |
-| Both buy | Buys too, alongside the PC. The first to reach Place your order orders; the other stops |
-| Instead of PC | Buys on Amazon in place of the PC, which keeps watching every store and tells it within seconds |
+| Buys (the default) | Checks out the moment it sees a restock. No device waits for another, so more than one can get through |
+| Only watches | Watches and tells you. It buys only if the PC that buys has stopped (unless you switch that off) |
+
+**Who buys** has three quick choices - All devices, Phones only, PC only - and every device, the PC included, has its own switch below. You can set all of them from any device; the last change counts everywhere. All off is fine too: then nobody buys. At a store your devices share one cart, so they tell each other what is in it: up to one piece per device that buys is ordered together.
 
 "Heard" is the device's newest sign of life: each device says "I am here" every few minutes. The link is encrypted on your devices (the Restalker relay that carries it cannot read it); no passwords, addresses or orders are shared.
 
@@ -189,6 +205,7 @@ Fair play: Restalker buys each product at most 3 times, counting every linked de
 | Problems shows a number | Open Problems and press the button next to each one |
 | "Amazon's purchase limit reached (seller ...)" | Amazon decides how many of an item one account may buy from one seller. Restalker leaves that seller's offer alone for 6 hours and still buys an offer from another seller at or under your cap. Nothing is locked. To try that seller sooner, choose Buy again for the product. |
 | A red "stalled" dot next to a store | Wait a few minutes (it keeps trying by itself). If it stays red, press Stop, then Start again (next to STOPPED); if it still stays, Download diagnostics and send the file |
+| The page does not answer at all | Press **Close it now** or **Start again** on the page: since v174 a small helper beside the program does this, also when the program itself hangs |
 | A store column says *NOT signed in* | Press Sign in above that store's column, or save its sign-in under Sign-ins |
 | No phone messages | Press Send a test; check the ntfy app is subscribed to exactly the name shown under Phone |
 | The PC is slow | Speed (top bar) to Balanced or Light, or switch some browsers off on the Browsers tab |

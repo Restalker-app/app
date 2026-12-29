@@ -244,28 +244,28 @@ class ScreenTests {
         compose.onNodeWithTag("grp-2025").performClick(); compose.waitForIdle()                    // open again
         toList(hasTestTag("product-B0TEST0102"))
         toList(hasTestTag("filter1"))
-        compose.onNodeWithTag("filter1").performClick(); compose.waitForIdle()                     // In stock
+        compose.onNodeWithTag("filter1").performScrollTo().performClick(); compose.waitForIdle()                     // In stock
         shot("t10_in_stock")
         compose.onNodeWithTag("product-B0TEST0101").assertDoesNotExist()
         toList(hasTestTag("product-B0TEST0103"))
         toList(hasTestTag("filter2"))
-        compose.onNodeWithTag("filter2").performClick(); compose.waitForIdle()                     // Set to buy
+        compose.onNodeWithTag("filter2").performScrollTo().performClick(); compose.waitForIdle()                     // Set to buy
         compose.onNodeWithTag("product-B0TEST0104").assertDoesNotExist()
         toList(hasTestTag("filter0"))
-        compose.onNodeWithTag("filter0").performClick(); compose.waitForIdle()
+        compose.onNodeWithTag("filter0").performScrollTo().performClick(); compose.waitForIdle()
         // 1.5: In stock = for sale at ANY price (also over the cap); Watched = watched, set to buy or not
         s.add(prod("B0TEST0105", "MTG Star Trek Collector Booster Box (over)", "2025", "Star Trek", price = 499.0).copy(overCap = true, cap = 460.0, status = "for sale over your cap"))
         s.update("idB0TEST0102") { it.copy(watch = false) }
         compose.waitForIdle()
         toList(hasTestTag("filter1"))
-        compose.onNodeWithTag("filter1").performClick(); compose.waitForIdle()
+        compose.onNodeWithTag("filter1").performScrollTo().performClick(); compose.waitForIdle()
         toList(hasTestTag("product-B0TEST0105"))         // over the cap: in stock
         toList(hasTestTag("filter3"))
-        compose.onNodeWithTag("filter3").performClick(); compose.waitForIdle()                     // Watched
+        compose.onNodeWithTag("filter3").performScrollTo().performClick(); compose.waitForIdle()                     // Watched
         compose.onNodeWithTag("product-B0TEST0102").assertDoesNotExist()
         toList(hasTestTag("product-B0TEST0104"))
         toList(hasTestTag("filter0"))
-        compose.onNodeWithTag("filter0").performClick(); compose.waitForIdle()
+        compose.onNodeWithTag("filter0").performScrollTo().performClick(); compose.waitForIdle()
     }
 
     /** 1.5: Buy 1 / 2 / 3 on the product screen; the desktop's view (other stores, MSRP, TCG) shown; a picture shown. */
@@ -376,10 +376,7 @@ class ScreenTests {
         compose.onNodeWithTag("share-qr").performScrollTo().assertIsDisplayed()
         // 1.0.1: what to do when the other phone (a newer Samsung) blocks the install stands under the code
         // (1.0.7: that is about installing from outside the store - the Google Play edition does not say it)
-        if (BuildConfig.PLAY) compose.onNodeWithTag("share-blocked").assertDoesNotExist() else {
-            compose.onNodeWithTag("share-blocked").performScrollTo().assertIsDisplayed()
-            compose.onNodeWithTag("share-blocked").assert(androidx.compose.ui.test.hasText("Auto Blocker", substring = true))
-        }
+        compose.onNodeWithTag("share-blocked").assertDoesNotExist()                                  // (1.1.21: the code opens the Play Store page)
         shot("t15_settings_share")
     }
 
@@ -1108,11 +1105,11 @@ class ScreenTests {
         assertTrue("never looked at", compose.onAllNodesWithText("Off (not watched) · not looked at yet", substring = true, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
         // the In stock filter goes by the same rule
         compose.onNodeWithTag("list").performScrollToNode(hasTestTag("filter1"))
-        compose.onNodeWithTag("filter1").performClick(); compose.waitForIdle()
+        compose.onNodeWithTag("filter1").performScrollTo().performClick(); compose.waitForIdle()
         toList(hasTestTag("product-B0TEST0803"))
         assertTrue(compose.onAllNodesWithTag("product-B0TEST0802").fetchSemanticsNodes().isEmpty())
         compose.onNodeWithTag("list").performScrollToNode(hasTestTag("filter0"))
-        compose.onNodeWithTag("filter0").performClick(); compose.waitForIdle()
+        compose.onNodeWithTag("filter0").performScrollTo().performClick(); compose.waitForIdle()
         s.products().forEach { s.remove(it.id) }
     }
 
@@ -1144,6 +1141,60 @@ class ScreenTests {
         compose.waitUntil(5_000) { !s.settings().hoursOn }
         compose.waitUntil(5_000) { compose.onAllNodesWithTag("hours-from-set").fetchSemanticsNodes().isEmpty() }
         s.setSettings { it.copy(hoursOn = false, hoursFrom = 22 * 60, hoursTo = 7 * 60) }
+    }
+
+    /** 1.1.21 (the owner, 2026-12-28): who buys - three quick choices and one switch per device, the PC's too, set from this phone; the
+     *  tracker rows are always there and a tracker's name opens it. The PC is a stand-in on the real message channel. */
+    @Test fun t68_who_buys_from_this_phone_and_trackers_that_open() {
+        if (DeskLink.get().linked()) DeskLink.get().unlink()
+        val code = com.restalker.mobile.core.LinkCrypto.make(); val (ch, sec1) = com.restalker.mobile.core.LinkCrypto.parse(code)!!
+        assertEquals(null, DeskLink.get().connect(code)); RkApp.store().setSettings { it.copy(buyMode = "both", buyModeAt = System.currentTimeMillis()) }
+        fun desk(amz: Boolean, wb: Map<String, Any?>? = null) {
+            val o = linkedMapOf<String, Any?>("v" to 1, "d" to "d-test", "r" to "desktop", "at" to System.currentTimeMillis() / 1000.0, "amz" to amz, "hand" to !amz, "items" to emptyList<Any>())
+            if (wb != null) o["wb"] = wb
+            val c = java.net.URL("https://ntfy.sh/$ch").openConnection() as java.net.HttpURLConnection
+            c.requestMethod = "POST"; c.doOutput = true; c.setRequestProperty("User-Agent", "Restalker-CI")
+            c.outputStream.use { it.write(com.restalker.mobile.core.LinkCrypto.seal(sec1, com.restalker.mobile.core.MiniJson.write(o)).toByteArray()) }
+            assertTrue("posted", c.responseCode in 200..299); c.disconnect()
+        }
+        fun sent(): List<Map<String, Any?>> = java.net.URL("https://ntfy.sh/$ch/json?poll=1&since=all").readText().lines().mapNotNull { com.restalker.mobile.core.MiniJson.obj(it) }
+            .mapNotNull { com.restalker.mobile.core.LinkCrypto.unseal(sec1, it["message"] as? String) }.mapNotNull { com.restalker.mobile.core.MiniJson.obj(it) }.filter { it["r"] == "phone" }
+        desk(true)
+        var ok = false; for (i in 0 until 20) { DeskLink.get().cycle(); if (DeskLink.get().desktopBuys()) { ok = true; break }; Thread.sleep(3_000) }
+        assertTrue("the PC's word arrived", ok)
+        RkApp.changed(); compose.onNodeWithTag("tab3").performClick(); compose.waitForIdle(); sec("devices")
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("who-line", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("who-line", useUnmergedTree = true).performScrollTo().assertTextEquals("All your devices, at the same moment.")
+        Thread.sleep(300); shot("t68_who_all")
+        // the PC's own switch, pressed here: it goes to the PC
+        compose.onNodeWithTag("bm-desktop-pc").performScrollTo().performClick()
+        compose.waitUntil(15_000) { DeskLink.get().switchOf("d-test") == false }
+        compose.waitUntil(15_000) { compose.onAllNodesWithText("This device", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        Thread.sleep(2_500)
+        assertTrue("the PC is told", sent().any { m -> ((m["wb"] as? Map<*, *>)?.get("d-test") as? List<*>)?.let { (it[0] as Number).toInt() == 0 } == true })
+        assertTrue("this device still buys", RkApp.store().settings().buyMode == "both")
+        // only the PC, then nobody: said in words, and nothing takes over from a PC whose buying is off
+        compose.onNodeWithTag("who-pc").performScrollTo().performClick()
+        compose.waitUntil(15_000) { RkApp.store().settings().buyMode == "pc" && DeskLink.get().switchOf("d-test") == true }
+        compose.waitUntil(15_000) { compose.onAllNodesWithTag("fo-me").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("bm-desktop-pc").performScrollTo().performClick()
+        compose.waitUntil(15_000) { compose.onAllNodesWithText("Nobody buys. Your devices only watch.", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        assertEquals("nobody takes over", "watch", DeskLink.role())
+        Thread.sleep(300); shot("t68_who_nobody")
+        compose.onNodeWithTag("who-all").performScrollTo().performClick()
+        compose.waitUntil(15_000) { RkApp.store().settings().buyMode == "both" && DeskLink.get().switchOf("d-test") == true }
+        // the PC changes this phone's switch: taken
+        Thread.sleep(1_500)
+        desk(true, mapOf(DeskLink.get().goTarget()!!.third to listOf(0, 900, "d-test")))
+        ok = false; for (i in 0 until 20) { DeskLink.get().cycle(); if (RkApp.store().settings().buyMode == "pc") { ok = true; break }; Thread.sleep(3_000) }
+        assertTrue("set from the PC", ok)
+        DeskLink.get().unlink(); RkApp.store().setSettings { it.copy(buyMode = "both") }
+        // the trackers: a row for each, on this phone or not - and its name opens it
+        sec("about"); compose.waitForIdle()
+        for (p in listOf("com.trackalacker.app", "com.pricklyfish.hotstock", "com.discord")) compose.onNodeWithTag("tracker-get-$p").performScrollTo().assertIsDisplayed()
+        Thread.sleep(300); shot("t68_trackers")
+        assertTrue("an installed app opens", com.restalker.mobile.ui.openTracker(ctx, "com.android.settings", true))
+        Thread.sleep(2_000); shot("t68_opened"); androidx.test.uiautomator.UiDevice.getInstance(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()).pressBack()
     }
 
     /** 1.0.4 (owner, notes 2, 5, 6 and 10): not linked - how to get the PC program, with a link to send yourself; linked - a PC and a
@@ -1858,4 +1909,58 @@ class ScreenTests {
             compose.waitUntil(5_000) { s.settings().dataTier == "normal" }
         } finally { s.restore(before) }
     }
+
+    /** 1.1.21 (the owner, 2026-12-22): the heart and the Favorites view, "Move to set" on the product page and when adding, the button
+     *  back to the top. */
+    @Test fun t55_favorites_move_to_set_and_back_to_top() {
+        val s = RkApp.store(); val before = kept(s)
+        try {
+            s.products().forEach { s.remove(it.id) }
+            s.setSettings { com.restalker.mobile.core.Settings(setupFolded = true) }
+            for (i in 1..9) s.add(prod("B0TEST550$i", "Gamma $i Collector Booster Box", "2032", if (i < 6) "Gamma" else "Delta", price = 100.0).copy(cap = 90.0))
+            compose.waitForIdle()
+            compose.onNodeWithTag("to-top").assertDoesNotExist()
+            tapInList("fav-product-B0TEST5503")
+            compose.waitUntil(5_000) { s.product("idB0TEST5503")?.fav == true }
+            shot("t55_heart")
+            compose.onNodeWithTag("list").performScrollToNode(hasTestTag("product-B0TEST5505"))
+            compose.waitUntil(5_000) { compose.onAllNodesWithTag("to-top").fetchSemanticsNodes().isNotEmpty() }
+            shot("t55_top_button")
+            compose.onNodeWithTag("to-top").performClick()
+            compose.waitUntil(5_000) { compose.onAllNodesWithTag("to-top").fetchSemanticsNodes().isEmpty() }
+            compose.onNodeWithTag("title").assertIsDisplayed()
+            toList(hasTestTag("filter4")); compose.onNodeWithTag("filter4").performScrollTo().performClick(); compose.waitForIdle()
+            toList(hasTestTag("product-B0TEST5503"))
+            compose.onNodeWithTag("product-B0TEST5501").assertDoesNotExist()
+            shot("t55_favorites")
+            compose.onNodeWithTag("product-B0TEST5503").performClick(); compose.waitForIdle()
+            compose.waitUntil(8_000) { compose.onAllNodesWithTag("product-screen").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithTag("move-B0TEST5503").performScrollTo().performClick(); compose.waitForIdle()
+            compose.waitUntil(5_000) { compose.onAllNodesWithTag("move-ok").fetchSemanticsNodes().isNotEmpty() }
+            shot("t55_move")
+            compose.onNodeWithTag("pick-Delta").performScrollTo().performClick(); compose.waitForIdle()
+            compose.onNodeWithTag("move-ok").performClick()
+            compose.waitUntil(5_000) { s.product("idB0TEST5503")?.setTo == "Delta" }
+            assertEquals("2032" to "Delta", com.restalker.mobile.core.Groups.of(s.product("idB0TEST5503")!!))
+            compose.waitForIdle(); compose.onNodeWithTag("pfav-B0TEST5503").performScrollTo().performClick()
+            compose.waitUntil(5_000) { s.product("idB0TEST5503")?.fav == false }
+            compose.onNodeWithTag("back").performScrollTo().performClick(); compose.waitForIdle()
+            compose.waitUntil(8_000) { compose.onAllNodesWithTag("list").fetchSemanticsNodes().isNotEmpty() }
+            toList(hasTestTag("filter0")); compose.onNodeWithTag("filter0").performScrollTo().performClick(); compose.waitForIdle()
+            // a new product goes straight into the set you choose
+            compose.onNodeWithTag("list").performScrollToNode(hasTestTag("title"))
+            compose.onNodeWithTag("add").performClick(); compose.waitForIdle()
+            compose.onNodeWithTag("f-link").performTextInput("B0TEST5510"); hideKeyboard()
+            compose.onNodeWithTag("f-set").performScrollTo().performClick(); compose.waitForIdle()
+            compose.onNodeWithTag("pick-Delta").performScrollTo().performClick(); compose.waitForIdle()
+            shot("t55_add_set")
+            for (k in 0 until 3) {
+                if (s.products().any { it.asin == "B0TEST5510" }) break
+                compose.waitForIdle(); compose.onNodeWithTag("f-save").performClick()
+                try { compose.waitUntil(5_000) { s.products().any { it.asin == "B0TEST5510" } }; break } catch (e: Throwable) { if (k == 2) throw e }
+            }
+            compose.waitUntil(5_000) { s.products().firstOrNull { it.asin == "B0TEST5510" }?.setTo == "Delta" }
+        } finally { filter0(); s.restore(before) }
+    }
+    private fun filter0() { try { compose.onNodeWithTag("list").performScrollToNode(hasTestTag("filter0")); compose.onNodeWithTag("filter0").performScrollTo().performClick(); compose.waitForIdle() } catch (e: Throwable) { } }
 }

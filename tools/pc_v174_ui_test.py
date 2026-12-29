@@ -42,7 +42,7 @@ with sync_playwright() as pw:
     pg.on("pageerror", lambda e: errs.append(str(e))); pg.on("dialog", lambda d: d.accept())
     pg.goto(f"http://127.0.0.1:{PORT}/", wait_until="domcontentloaded"); pg.wait_for_selector("#mx .mxheart", timeout=20000); pg.wait_for_timeout(1800)
     shot = lambda n, **k: pg.screenshot(path=os.path.join(PIC, n), **k) if PIC else None
-    say("0 the page's title carries the version", "v174" in pg.title(), pg.title())
+    say("0 the page's title carries the version", "Restalker v" in pg.title(), pg.title())
     rows = lambda: pg.eval_on_selector_all("#mx .mode[data-key]", "e => e.map(x => x.dataset.key)")
     say("1 every product is there", set(rows()) == {K, "throne of eldraine|box", "nauctis the sunken realm|bundle"}, rows())
     shot("table.png")

@@ -5,33 +5,28 @@ import com.restalker.mobile.core.LinkCrypto
 import com.restalker.mobile.core.MiniJson
 import com.restalker.mobile.core.asDouble
 import com.restalker.mobile.core.asList
+import com.restalker.mobile.core.asLong
 import com.restalker.mobile.core.asMap
 import com.restalker.mobile.core.asStr
-import java.util.concurrent.ConcurrentHashMap
 
 /** 2.2 (owner: "buy only on app (so the desktop is doing the searching work but pushing purchasing to the app for user input/review) or
  *  both"): the fast channel with the linked PC (<link channel>-go, sealed with the link's secret, the PC's phonelink.py v132).
  *  While Who buys is "phone" or "both" (and watching + buying are on) ONE quiet connection stays open to it, like the ntfy app does:
  *   - the PC's {"go": {"a": asin}} -> this phone looks at that product at once (it buys only if IT sees it in stock under the cap);
- *   - the PC's {"res": {"a": asin, "k": started|bought|failed|busy}} -> kept for the engine (Who buys = both: Place your order waits for it);
  *   - every 5 minutes this phone says it is listening ({"hb": 1}); without that for 20 minutes the PC buys again by itself. */
 object GoListener {
-    private val verdicts = ConcurrentHashMap<String, Pair<String, Long>>()
     @Volatile private var thread: Thread? = null
     @Volatile var state = "off"; private set
     @Volatile var heard = 0; private set
     @Volatile private var conn: java.net.HttpURLConnection? = null
     private const val HB_MS = 5 * 60_000L
 
-    /** The PC's latest news about a product (Engine.pcVerdict). */
-    fun verdict(asin: String): Pair<String, Long>? = verdicts[asin]
-
     /** 1.0.3 (2026-11-20: ntfy.sh allows each home internet address 250 messages a day for ALL its Restalker devices together; this
      *  heartbeat, every 5 minutes, was 288 a day per phone - the home's 250 were gone by morning, then the PC's link, its reports and
      *  the phone messages were refused for the rest of the day): only a phone that buys INSTEAD of the PC says it is listening - the PC
      *  stands by only for that one. "Both buy" needs no heartbeat (the shared checkout lock decides; the PC sees the phone by its hourly
      *  link post - PC v144). The connection itself stays open as before (reading costs no messages). */
-    private fun hbWanted(): Boolean = try { RkApp.store().settings().buyMode == "phone" } catch (e: Exception) { true }
+    private fun hbWanted(): Boolean = try { RkApp.store().settings().buyMode == "phone" } catch (e: Exception) { false }
 
     private fun wanted(): Boolean {
         val st = RkApp.store().settings()
@@ -80,7 +75,7 @@ object GoListener {
                         val text = m["message"].asStr()
                         val o = MiniJson.obj(LinkCrypto.unseal(sec, text) ?: continue) ?: continue
                         val r = o["r"].asStr()
-                        if (r != "desktop" && !(r == "phone" && o["d"].asStr() != dev && o.containsKey("go"))) continue    // (1.1.9: another phone of yours)
+                        if (r != "desktop" && !(r == "phone" && o["d"].asStr() != dev && (o.containsKey("go") || o.containsKey("news")))) continue    // (1.1.9: another phone of yours)
                         if (!DeskLink.get().fresh(text)) continue          // (1.0.6: the same signal also comes with the relay's round - once)
                         take(o)
                         if (!wanted()) break
@@ -97,6 +92,15 @@ object GoListener {
 
     /** One message from the PC (public for the tests). */
     fun take(o: Map<String, Any?>) {
+        // 1.1.21: what the PC or another of your devices does with a store's cart this moment (you share one cart there - CartNews)
+        o["news"].asMap()?.let { x ->
+            val a = x["a"].asStr() ?: return@let
+            val at = o["at"].asDouble() ?: 0.0; val t = System.currentTimeMillis()
+            if (!Regex("[A-Z0-9]{10}").matches(a) || (at > 0 && Math.abs(t / 1000.0 - at) > 180)) return@let
+            heard++
+            com.restalker.mobile.core.CartNews.put(x["k"].asStr() ?: "", x["s"].asStr() ?: "", if (o["r"].asStr() == "desktop") "PC" else "device " + (o["d"].asStr() ?: "").takeLast(4), (x["n"].asLong() ?: 1L).toInt(), a, t)
+            return
+        }
         o["go"].asMap()?.let { g ->
             val a = g["a"].asStr() ?: return@let
             if (!Regex("[A-Z0-9]{10}").matches(a)) return@let
@@ -126,11 +130,6 @@ object GoListener {
             heard++
             val ac = try { al["ac"].asList().mapNotNull { it.asMap() } } catch (e: Exception) { null }
             try { Notifier.fromPc(RkApp.app, ti, (al["tx"].asStr() ?: "").take(1500), (al["k"].asStr() ?: "").take(20), al["u"].asStr(), ac) } catch (e: Exception) { }
-        }
-        o["res"].asMap()?.let { r ->
-            val a = r["a"].asStr() ?: return@let
-            val k = r["k"].asStr() ?: return@let
-            if (k in setOf("started", "bought", "failed", "busy")) { verdicts[a] = k to System.currentTimeMillis(); heard++ }
         }
     }
 

@@ -35,7 +35,9 @@ class TrackerListener : NotificationListenerService() {
             val text = (ex.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: ex.getCharSequence(Notification.EXTRA_TEXT))?.toString() ?: ""
             val lines = ex.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)?.joinToString("\n") ?: ""
             val label = try { packageManager.getApplicationLabel(packageManager.getApplicationInfo(s.packageName, 0)).toString() } catch (e: Exception) { s.packageName }
-            Trackers.heard(applicationContext, s.packageName, label, "$title\n$text\n$lines")
+            // (1.1.21: Discord names the server and the channel in these two)
+            val where = listOf(Notification.EXTRA_SUB_TEXT, Notification.EXTRA_CONVERSATION_TITLE).mapNotNull { ex.getCharSequence(it)?.toString() }.joinToString("\n")
+            Trackers.heard(applicationContext, s.packageName, label, "$title\n$text\n$lines\n$where")
         } catch (e: Exception) { }
     }
 }
@@ -74,6 +76,13 @@ object Trackers {
     fun addable(): List<Pair<String, String>> = synchronized(lock) { val c = load(); otherApps.filter { it.key !in c && !com.restalker.mobile.core.TrackerApps.known(it.key) }.map { it.key to it.value }.sortedBy { it.second.lowercase() } }
     /** The built-in tracker apps that are installed on this phone: (package, name). */
     fun installed(ctx: Context): List<Pair<String, String>> = com.restalker.mobile.core.TrackerApps.ALL.mapNotNull { (pkg, name) ->
+        try { ctx.packageManager.getApplicationInfo(pkg, 0); pkg to name } catch (e: Exception) { null } }
+    /** 1.1.21 (the owner, 2026-12-28: "I am still not clear on how to connect my discord"): apps that carry tracker alerts among other
+     *  things - shown with their switch OFF when they are on this phone, and never read until you switch them on. */
+    /** 1.1.21: the trackers Restalker knows by name that are not on this phone. */
+    fun missing(here: List<String>): List<Pair<String, String>> = (com.restalker.mobile.core.TrackerApps.ALL + com.restalker.mobile.core.TrackerApps.OFFERED).distinctBy { it.first }.filter { it.first !in here }
+
+    private fun offered(ctx: Context): List<Pair<String, String>> = com.restalker.mobile.core.TrackerApps.OFFERED.mapNotNull { (pkg, name) ->
         try { ctx.packageManager.getApplicationInfo(pkg, 0); pkg to name } catch (e: Exception) { null } }
     private val lastLook = HashMap<String, Long>()
     @Volatile var heardN = 0; private set
@@ -165,7 +174,8 @@ object Trackers {
         val c = load(); val o = loadOff()
         val built = if (ctx != null) installed(ctx).toMap() else emptyMap()
         (LinkedHashMap<String, String>().also { it.putAll(built); it.putAll(autoApps); it.putAll(seenApps); it.putAll(c); it.putAll(o.filterKeys { k -> k in built || k in c || k in seenApps || !com.restalker.mobile.core.TrackerApps.known(k) }) })
-            .map { Triple(it.key, it.value, it.key !in o) }.sortedBy { it.second.lowercase() }
+            .map { Triple(it.key, it.value, it.key !in o) }
+            .let { l -> if (ctx == null) l else l + offered(ctx).filter { x -> l.none { it.first == x.first } }.map { Triple(it.first, it.second, false) } }.sortedBy { it.second.lowercase() }
     }
     /** How many alerts each tracker app sent since the start, and how many were about a watched product: package -> (heard, matched). */
     private val perApp = HashMap<String, IntArray>()
@@ -186,6 +196,7 @@ object Trackers {
         if (!reads(pkg)) return emptyList()                            // (not a tracker app, or switched off by you: its words are not looked at)
         // (1.1.19: every notification of a tracker app is COUNTED - "I get way more trackalacker alerts than restalker looks at" could
         //  not be answered from the numbers before: what did not read like a restock alert was dropped without a trace)
+        if (TrackerMatch.ownEcho(pkg, text)) return emptyList()        // (1.1.21: Restalker's own post in its Discord - a restock already told, never sent round again)
         allN++; synchronized(lock) { perApp.getOrPut(pkg) { IntArray(2) }[0]++ }
         if (!TrackerMatch.looksLikeAlert(text) && pkg !in chosenApps()) { plainN++; return emptyList() }
         // 1.1.12 (owner, 2026-12-03: the trackers part of Settings "has a ton of information that can be toggled, but a majority of it

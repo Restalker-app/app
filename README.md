@@ -1,9 +1,10 @@
 # Restalker
 
 ## Get the phone app (Android)
-1. On your Android phone, open **[the newest Restalker Mobile](https://github.com/Restalker-app/app/releases/latest)** and tap the `.apk` file under *Assets*.
-2. Open the downloaded file and tap **Install** (Android may ask you to allow installs from your browser once).
-3. Open Restalker. After that it updates itself.
+1. On your Android phone, open **[Restalker in Google Play](https://play.google.com/store/apps/details?id=com.restalker.mobile)** and tap **Install**.
+2. Open Restalker. Google Play keeps it up to date.
+
+(No Google Play on your phone? [The newest version as a file](https://github.com/Restalker-app/app/releases/latest): tap the `.apk` under *Assets*. That edition updates itself.)
 
 ## Get the PC program (Windows)
 1. On your Windows PC, download **[Restalker for Windows](https://restalker-relay.restalker.workers.dev/dl/pc)** and unzip it (for example into Documents).
