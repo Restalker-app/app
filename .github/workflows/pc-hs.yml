@@ -9,9 +9,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        cmd: ["hs_cand.py prog releases\\pc_test.zip"]
+        cmd: ["hs_bbcut.py 15", "hs_bbcut.py 60"]
     runs-on: windows-2025
-    timeout-minutes: 45
+    timeout-minutes: 110
     steps:
       - uses: actions/checkout@v4
       - shell: cmd
