@@ -15,5 +15,5 @@ jobs:
           py -m pip install --quiet --disable-pip-version-check flask pyyaml requests beautifulsoup4 playwright psutil pillow mitmproxy
           echo 127.0.0.1 restalker-relay.restalker.workers.dev >> %SystemRoot%\System32\drivers\etc\hosts
           echo 127.0.0.1 ntfy.sh >> %SystemRoot%\System32\drivers\etc\hosts
-          py -u tools\hs_speed.py
+          py -u tools\hs_buddy.py 1800
           exit /b 0
