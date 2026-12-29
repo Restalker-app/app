@@ -39,7 +39,7 @@ with sync_playwright() as pw:
     pg.on("pageerror", lambda e: errs.append(str(e)))
     shot = lambda n: pg.screenshot(path=os.path.join(PIC, n)) if PIC else None
     pg.goto(U + "/", wait_until="domcontentloaded"); pg.wait_for_timeout(5000)
-    say("0 the title carries the version", "v175" in pg.title(), pg.title())
+    say("0 the title carries the version", app.KIT_VERSION in pg.title(), pg.title())
     say("1 no banner while nothing is wrong (his picture: 'TrackaLacker: read straight from its public page')", not pg.is_visible("#pushBanner") and "read straight" not in pg.inner_text("body"), pg.inner_text("#pushBanner"))
     vis = pg.evaluate("[...document.querySelectorAll('.dash > div')].filter(e => e.offsetHeight && getComputedStyle(e).borderTopWidth === '2px' && getComputedStyle(e).borderTopStyle === 'solid').map(e => e.id + ': ' + e.innerText.slice(0, 80))")
     say("2 no other boxed notice either", not vis, vis); shot("products.png")
@@ -87,7 +87,24 @@ with sync_playwright() as pw:
     say("14 a tab is a tab", app._PAGE["last_page"] > 0 and app._PAGE["last_own"] == 0)
     p2 = cx.new_page(); p2.add_init_script("const _m = window.matchMedia.bind(window); window.matchMedia = q => /standalone/.test(q) ? {matches: true, addListener(){}, addEventListener(){}} : _m(q);")
     pg.goto(U + "/", wait_until="domcontentloaded"); pg.wait_for_timeout(2000); p2.goto(U + "/", wait_until="domcontentloaded"); p2.wait_for_timeout(3000)
-    say("15 the own window tells the program", app._PAGE["last_own"] > now); say("16 the old tab steps aside by itself", "open in another window" in pg.inner_text("body") and "Restalker is open" not in p2.inner_text("body")[:200], pg.inner_text("body")[:120])
+    say("15 the own window tells the program", app._PAGE["last_own"] > now); say("16 the old tab steps aside by itself", "open in its own window" in pg.inner_text("body") and "Show the window" in pg.inner_text("body") and "Restalker is open" not in p2.inner_text("body")[:200], pg.inner_text("body")[:120])
+    # v176: a tab that comes later leaves the lead too; the tab you choose gets it, and the program knows (no second window after an update)
+    p3 = cx.new_page(); p3.goto(U + "/", wait_until="domcontentloaded"); p3.wait_for_timeout(2500); say("16b a tab opened while the own window stands leaves it the lead", "open in its own window" in p3.inner_text("body") and "Restalker is open" not in p2.inner_text("body")[:200], p3.inner_text("body")[:120])
+    # the own window closed with its X while a tab stands behind it: the tab says so and offers both ways, it never comes to life by itself
+    p4 = cx.new_page(); p4.goto(U + "/", wait_until="domcontentloaded"); p4.wait_for_timeout(2000); q0 = app._PAGE["last_page"]
+    p4.evaluate("window.__was = BroadcastChannel; document.dispatchEvent(new Event('visibilitychange'))"); p4.wait_for_timeout(2200); say("16g looked at while the own window stands: unchanged", "open in its own window" in p4.inner_text("body"), p4.inner_text("body")[:90])
+    p2.close(); time.sleep(.5); c9 = app._PAGE["closed_at"]; p4.evaluate("document.dispatchEvent(new Event('visibilitychange'))"); p4.wait_for_timeout(3500)
+    say("16h looked at after its X: it says the window is closed, and the program may close", "window is closed" in p4.inner_text("body") and "Open the window" in p4.inner_text("body") and "Use this tab" in p4.inner_text("body") and app._PAGE["last_poll"] < c9 + 1.0, (p4.inner_text("body")[:90], app._PAGE["last_poll"] - c9))
+    import taskbar; how = []; taskbar.show_page = lambda u, opener=None: how.append(u) or "opened"; p4.evaluate("showOwn()"); p4.wait_for_timeout(800); say("16i 'Open the window' asks the program for it", how == [U.replace("127.0.0.1", "127.0.0.1")] or how, how); p4.close()
+    p2 = cx.new_page(); p2.add_init_script("const _m = window.matchMedia.bind(window); window.matchMedia = q => /standalone/.test(q) ? {matches: true, addListener(){}, addEventListener(){}} : _m(q);"); p2.goto(U + "/", wait_until="domcontentloaded"); p2.wait_for_timeout(2500); app._PAGE["closed_at"] = 0.0
+    p3.evaluate("useThisTab()"); p3.wait_for_timeout(4000); w = "" if p2.is_closed() else p2.inner_text("body")[:80]
+    say("16c 'Use this tab instead': the tab is live, the own window steps aside", "Restalker is open" not in p3.inner_text("body")[:200] and (p2.is_closed() or "Restalker is open" in w), (p3.inner_text("body")[:80], w))
+    t9 = time.time(); p3.wait_for_timeout(2500); say("16d and the program takes the chosen tab for the page (no new window at the next update)", app._PAGE["last_own"] > t9)
+    c0 = app._PAGE["closed_at"]
+    if not p2.is_closed(): p2.close()
+    time.sleep(1); say("16e the window that stepped aside closes without closing the program", app._PAGE["closed_at"] == c0)
+    p2 = cx.new_page(); p2.add_init_script("const _m = window.matchMedia.bind(window); window.matchMedia = q => /standalone/.test(q) ? {matches: true, addListener(){}, addEventListener(){}} : _m(q);")
+    p3.close(); time.sleep(.5); p2.goto(U + "/", wait_until="domcontentloaded"); p2.wait_for_timeout(2500); say("16f the own window opened again is live", "Restalker is open" not in p2.inner_text("body")[:200])
     c0 = app._PAGE["closed_at"]; pg.close(); time.sleep(1); say("17 closing the tab that stepped aside does not close the program", app._PAGE["closed_at"] == c0)
     p2.close(); time.sleep(1); say("18 closing the own window does", app._PAGE["closed_at"] > c0)
     say("19 no script errors", not errs, errs[:3]); b.close()
