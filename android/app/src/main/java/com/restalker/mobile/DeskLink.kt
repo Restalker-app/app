@@ -49,13 +49,13 @@ object DeskLink {
     /** 1.1.13: who buys right now - "here" | "pc" | "other" | "none" (core Link.buyRole: the buying's own rule, for every label). */
     fun role(): String = try {
         val l = get(); val st = RkApp.store().settings()
-        l.buyRole(st.buyMode, st.failover, Relay.enabled && l.raceReady())
+        l.buyRole(st.buyMode, st.failover)
     } catch (e: Exception) { "here" }
 
     /** 1.1.13: the words for a device that does not buy now. */
     fun roleWords(r: String = role()): String = when (r) {
         "pc" -> "your PC buys"
-        "other" -> "your other phone / tablet buys"
+        "watch" -> "watching only - buying is off on your PC and here"
         "none" -> "nobody buys now - your PC is not running"
         else -> "this device buys" }
 

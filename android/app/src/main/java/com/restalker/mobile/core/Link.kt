@@ -170,7 +170,76 @@ class Link(private val store: Store, private val net: LinkNet,
     /** 1.1.17: every device removed on this link, as far as this device knows (removed here, by the PC, or by another phone). */
     private fun goneAll(): Set<String> = goneLocal() + ((snap?.second ?: emptyMap())["gone"].asList().mapNotNull { it as? String })
     private fun dirtyNow() = synchronized(lock) { try { val s = load(); if (LinkCrypto.parse(s.code) != null) { s.dirty = true; save(s) } } catch (e: Exception) { } }
+    // ---- 1.1.21 (the owner, 2026-12-28: "Buying authority ... switchable per device ... remotely changeable for all devices from any
+    // single device"; "nobody buys" is allowed): one switch per device. Every device keeps the same small list {device: [buys, change
+    // number, who changed it]} and puts it into every post; the higher change number wins, so a clock that is wrong or a device that was
+    // off for a day cannot bring an old choice back. The PC keeps the same list (phonelink.py, who_merge).
+    @Volatile private var snapWho: Map<String, Boolean> = emptyMap()
+    private fun whoOf(v: Any?): Who? {
+        val l = v.asList(); val n = l.getOrNull(1).asLong() ?: return null
+        if (l.size < 3 || n < 0 || n >= 1_000_000_000L) return null
+        return Who((l[0].asLong() ?: if (l[0] == true) 1L else 0L) != 0L, n, (l[2].asStr() ?: "").take(20))
+    }
+    /** This device's own switch in the list is always what its own setting says. */
+    private fun whoSync(s: St) {
+        if (s.dev.isEmpty()) return
+        val on = store.settings().buyMode != "pc"; val c = s.wb[s.dev]
+        if (c == null || c.on != on) s.wb[s.dev] = Who(on, (c?.n ?: 0L) + 1, s.dev)
+    }
+    private fun whoMerge(s: St, x: Map<String, Any?>, from: String) {
+        whoSync(s)
+        for ((d0, v) in x.entries.take(20)) {
+            val d = d0.take(20); val w = whoOf(v) ?: continue; val c = s.wb[d]
+            if (c != null && (w.n < c.n || (w.n == c.n && w.by <= c.by))) continue
+            s.wb[d] = w; s.dirty = true
+            if (d == s.dev) {
+                if (w.on != (store.settings().buyMode != "pc")) {
+                    store.setSettings { it.copy(buyMode = if (w.on) "both" else "pc", buyModeAt = clockMs()) }
+                    store.log("This device ${if (w.on) "buys now" else "only watches now"} (changed on $from).")
+                }
+            } else s.phones[d]?.let { s.phones[d] = LinkedHashMap(it).also { m -> m["bm"] = if (w.on) "both" else "pc" } }
+        }
+    }
+    /** The switch of one of your devices, pressed here ("" or this device's id = this one; the PC's id = the PC). */
+    fun setWho(target: String, on: Boolean): Boolean {
+        val phone = synchronized(lock) {
+            val s = load()
+            if (target.isEmpty() || target == s.dev || LinkCrypto.parse(s.code) == null) {
+                store.setSettings { it.copy(buyMode = if (on) "both" else "pc", buyModeAt = clockMs()) }
+                if (LinkCrypto.parse(s.code) != null) { whoSync(s); s.dirty = true; save(s); remember(s) }
+                return true
+            }
+            if (!s.phones.containsKey(target)) {                    // the PC
+                whoSync(s); s.wb[target.take(20)] = Who(on, (s.wb[target]?.n ?: 0L) + 1, s.dev); s.dirty = true
+                save(s); remember(s)
+            }
+            s.phones.containsKey(target)
+        }
+        if (phone) return setFor(target, if (on) "both" else "pc", snapPhones.second[target]?.get("fo") != false)
+        return try { synchronized(lock) { val s = load(); postNow(s); save(s); remember(s) }; true } catch (e: Exception) { false }
+    }
+    /** The quick choices: "all" | "phones" | "pc" - every device you have linked. */
+    fun setWhoAll(which: String): Boolean {
+        val (dev, ph) = snapPhones; val pc = snap?.second?.get("d").asStr() ?: ""
+        var ok = setWho("", which != "pc")
+        for (d in ph.keys) if (d != dev) ok = setWho(d, which != "pc") && ok
+        if (pc.isNotEmpty()) ok = setWho(pc, which != "phones") && ok
+        return ok
+    }
+    /** Does that device buy? (its switch as last heard; null = not known: an older version that never said) */
+    fun switchOf(dev: String): Boolean? = snapWho[dev]
+    /** The linked PC is switched to only watch (known also while it is off: then nobody takes its buying over - it had none). */
+    fun pcOnlyWatches(): Boolean = snap?.second?.get("d").asStr()?.let { snapWho[it] == false } ?: false
+    /** How many of your devices buy now: this one, the PC while it does, and every phone / tablet heard lately that does. */
+    fun buyers(): Int {
+        if (!linked()) return 1
+        val (dev, ph) = snapPhones; val t = nowS()
+        val others = ph.count { (d, v) -> d != dev && v["amz"].asBool() && !v["bye"].asBool() && t - (v["at"].asDouble() ?: 0.0) < PHONE_ALIVE }
+        return (1 + others + (if (desktopBuys()) 1 else 0)).coerceIn(1, 6)
+    }
+
     private fun remember(s: St) {
+        snapWho = s.wb.mapValues { it.value.on }
         val gone = goneLocal() + s.peer["gone"].asList().mapNotNull { it as? String }
         snap = Triple(LinkCrypto.parse(s.code) != null, s.peer, clockMs()); snapPhones = s.dev to s.phones.filterKeys { it !in gone }
         ident = if (LinkCrypto.parse(s.code) != null) s.code to s.dev else null
@@ -333,7 +402,10 @@ class Link(private val store: Store, private val net: LinkNet,
                      /** 1.0.6: where reading goes on at the relay - the link channel, and its fast channel */
                      var rsince: String = "", var gsince: String = "",
                      /** when ntfy was last read, and since when a post is owed to a device that reads only ntfy (0 = none) */
-                     var nAt: Double = 0.0, var owed: Double = 0.0)
+                     var nAt: Double = 0.0, var owed: Double = 0.0,
+                     /** 1.1.21: who buys - device -> [buys 1/0, change number, who changed it] (see whoSync) */
+                     val wb: LinkedHashMap<String, Who> = LinkedHashMap())
+    class Who(val on: Boolean, val n: Long, val by: String) { fun post() = listOf(if (on) 1 else 0, n, by) }
 
     private fun load(): St {
         val m = MiniJson.obj(store.readFile(FILE)) ?: return St()
@@ -343,11 +415,13 @@ class Link(private val store: Store, private val net: LinkNet,
         m["phones"].asMap()?.forEach { (k, v) -> v.asMap()?.let { st.phones[k] = it } }
         st.rsince = m["rsince"].asStr() ?: ""; st.gsince = m["gsince"].asStr() ?: ""
         st.nAt = m["nAt"].asDouble() ?: 0.0; st.owed = m["owed"].asDouble() ?: 0.0
+        m["wb"].asMap()?.forEach { (k, v) -> whoOf(v)?.let { st.wb[k] = it } }
         return st
     }
     private fun save(s: St) = store.writeFile(FILE, MiniJson.write(linkedMapOf("code" to s.code, "dev" to s.dev, "since" to s.since,
         "recs" to s.recs.mapValues { it.value.toMap() }, "peer" to s.peer, "linkedAt" to s.linkedAt, "pubAt" to s.pubAt, "dirty" to s.dirty,
-        "phones" to s.phones, "rsince" to s.rsince, "gsince" to s.gsince, "nAt" to s.nAt, "owed" to s.owed)))
+        "phones" to s.phones, "rsince" to s.rsince, "gsince" to s.gsince, "nAt" to s.nAt, "owed" to s.owed,
+        "wb" to s.wb.mapValues { it.value.post() })))
 
     init {
         remember(load())
@@ -406,7 +480,7 @@ class Link(private val store: Store, private val net: LinkNet,
             // bought" - the PC (v167 and newer) keeps it waiting for a cap; an older PC leaves it out as before.
             if (p.cap <= 0) { out[p.asin] = LinkRec(p.asin, p.label, 0.0, false, false, p.kind, 0.0, false, bought[p.asin] ?: 0.0, here = true, q = 1); continue }
             // (a checkout running here, or a Place order pressed: not "Buy" for the desktop - the same product is never ordered twice)
-            out[p.asin] = LinkRec(p.asin, p.label, p.cap, p.buy && !p.attempted && !p.inProgress, p.watch, p.kind, 0.0, false, bought[p.asin] ?: 0.0, here = true, q = p.qty)
+            out[p.asin] = LinkRec(p.asin, p.label, p.cap, p.buy, p.watch, p.kind, 0.0, false, bought[p.asin] ?: 0.0, here = true, q = p.qty)
         }
         return out
     }
@@ -477,6 +551,7 @@ class Link(private val store: Store, private val net: LinkNet,
     private fun merge(s: St, msg: Map<String, Any?>, srvTime: Double?, now: Double): List<Triple<String, LinkRec, LinkRec?>> {
         val out = ArrayList<Triple<String, LinkRec, LinkRec?>>()
         if (msg["d"].asStr() == s.dev) return out
+        val newWho = msg["wb"].asMap()
         // 2.0 (owner: "Confirm i have the ability to link the app to multiple mobile devices"): the desktop is "the peer"; another phone
         // or tablet on the same code is kept apart (1.4-1.9 took any other device as the peer - a second phone looked like a silent desktop)
         if (msg["r"].asStr() == "phone") {
@@ -493,7 +568,9 @@ class Link(private val store: Store, private val net: LinkNet,
             // 2.3 (owner: "multiple devices should be able to independently determine who buys ... In settings, there should be an option
             // to see all devices linked, with options to control the above buying selection manually/remotely"): a change of THIS device's
             // choice made on another device
-            msg["set"].asMap()?.let { st -> if (st["d"].asStr() == s.dev) takeSet(st, (msg["nm"].asStr() ?: d).take(40)) }
+            msg["set"].asMap()?.let { st -> if (st["d"].asStr() == s.dev) takeSet(st, (msg["nm"].asStr() ?: d).take(40), newWho != null) }
+            // (an app older than 1.1.21 keeps no list: what it says of itself counts, not an entry made here before)
+            if (newWho == null && s.wb[d]?.let { it.on != ((msg["bm"].asStr() ?: "pc") != "pc") } == true) s.wb.remove(d)
             // 1.1.17 (the owner, 2026-12-09: a device removed "over a week ago" still stood in the other phones' lists): what another
             // phone removed is left out here too - by itself
             // 1.1.20 (owner, 2026-12-14: why would "Change link" not share the information with the linked devices): a store page set on
@@ -519,8 +596,9 @@ class Link(private val store: Store, private val net: LinkNet,
                 "th" to (if (msg.containsKey("th")) cleanHistory(msg["th"]) else s.peer["th"].asMap() ?: emptyMap<String, Any?>()))
             // 1.0.4 (owner: "the pc version does not appear to have an option to see linked devices"): the PC lists the linked devices
             // too and can change a device's buying choice from there - taken the same way as a change made on another phone
-            msg["set"].asMap()?.let { st -> if (st["d"].asStr() == s.dev) takeSet(st, "the PC") }
+            msg["set"].asMap()?.let { st -> if (st["d"].asStr() == s.dev) takeSet(st, "the PC", newWho != null) }
         }
+        if (newWho != null) whoMerge(s, newWho, if (msg["r"].asStr() == "phone") (msg["nm"].asStr() ?: "another device").take(40) else "the PC")
         if (msg["hi"].asBool()) s.dirty = true
         for (x in msg["items"].asList().take(500)) {
             val m = x.asMap() ?: continue
@@ -637,6 +715,7 @@ class Link(private val store: Store, private val net: LinkNet,
         goneLocal().let { g -> if (g.isNotEmpty()) o["gone"] = g.toList().takeLast(20) }      // 1.1.17 (older versions and the PC ignore it)
         try { Stores.ownPost().let { if (it.isNotEmpty()) o["ol"] = it } } catch (e: Exception) { }   // 1.1.20: the store pages you set yourself (older versions and the PC ignore it)
         try { o.putAll(Marks.post(store.products())) } catch (e: Exception) { }      // 1.1.21: your hearts and the sets you chose (older versions ignore them)
+        whoSync(s); o["wb"] = s.wb.entries.take(20).associate { it.key to it.value.post() }      // 1.1.21: who buys - the same list on every device
         val set = pendingSet
         set?.let { o["set"] = it }
         if (bye) o["bye"] = true
@@ -728,7 +807,7 @@ class Link(private val store: Store, private val net: LinkNet,
             val o = MiniJson.obj(LinkCrypto.unseal(sec, text) ?: continue) ?: continue
             // (1.1.9: also another PHONE of yours that saw a product for sale - its "go")
             val r = o["r"].asStr()
-            if ((r == "desktop" || (r == "phone" && o["d"].asStr() != s.dev && o.containsKey("go"))) && fresh(text)) try { onGo?.invoke(o) } catch (e: Exception) { }
+            if ((r == "desktop" || (r == "phone" && o["d"].asStr() != s.dev && (o.containsKey("go") || o.containsKey("news")))) && fresh(text)) try { onGo?.invoke(o) } catch (e: Exception) { }
         }
         return out
     }
@@ -802,13 +881,13 @@ class Link(private val store: Store, private val net: LinkNet,
         return p["r"].asStr() == "desktop" && p["amz"].asBool() && !p["bye"].asBool() && nowS() - (p["at"].asDouble() ?: 0.0) < DESK_SILENT && !pcOffNow()
     }
 
-    /** 2.0: another phone / tablet on this link is the buyer - one that may buy, heard within PHONE_ALIVE, not stopped, whose device id
-     *  comes first (the same rule on every phone: exactly one of them buys while the desktop does not). */
+    /** Another phone / tablet of yours buys too (1.1.21: it buys TOGETHER with this one - until 1.1.20 the one whose id came first kept
+     *  the others from buying). */
     fun otherPhoneBuys(): Boolean {
         if (snap?.first != true) return false
         val (dev, ph) = snapPhones
         val t = nowS()
-        return ph.any { (d, v) -> d != dev && v["amz"].asBool() && !v["bye"].asBool() && t - (v["at"].asDouble() ?: 0.0) < PHONE_ALIVE && d < dev }
+        return ph.any { (d, v) -> d != dev && v["amz"].asBool() && !v["bye"].asBool() && t - (v["at"].asDouble() ?: 0.0) < PHONE_ALIVE }
     }
 
     /** 2.15 (owner: "Its a race to checkout, so whichever happens first is the winner and should lock the product normally"): every
@@ -833,6 +912,10 @@ class Link(private val store: Store, private val net: LinkNet,
 
     /** 2.0: someone else buys (the desktop, or another phone first in line) - this phone stands by. */
     fun othersBuy(): Boolean = desktopBuys() || otherPhoneBuys()
+
+    /** 1.1.21: what this device does with a store's cart -> the PC and your other devices that buy, at once (CartNews). */
+    fun tellNews(what: String, storeKey: String, a: String, n: Int): Boolean =
+        if (!linked() || !othersBuy()) false else postGo(linkedMapOf("news" to linkedMapOf("k" to what, "s" to storeKey, "a" to a, "n" to n)))
 
     /** 1.0.9: the PC is watching RIGHT NOW - it buys on Amazon (desktopBuys) and was heard within PC_WATCHING (its relay beat comes
      *  every 15 minutes, its post every 30). Then a "Both buy" phone looks by itself only every Engine.WITH_PC_MS. */
@@ -860,7 +943,11 @@ class Link(private val store: Store, private val net: LinkNet,
     fun otherPhones(): Int { val (dev, ph) = snapPhones; val t = nowS(); return ph.count { (d, v) -> d != dev && t - (v["at"].asDouble() ?: 0.0) < PHONE_ALIVE } }
 
     /** 2.3: a change of this device's choice made on another linked device (the newest change wins). */
-    private fun takeSet(st: Map<String, Any?>, from: String) {
+    private fun takeSet(st: Map<String, Any?>, from: String, listed: Boolean = false) {
+        if (listed) {              // 1.1.21: who buys comes with the list (whoMerge); here only "takes over when the PC stops"
+            if (st.containsKey("fo") && (st["fo"] != false) != store.settings().failover && (st["at"].asDouble() ?: 0.0) * 1000 > store.settings().buyModeAt) store.setSettings { it.copy(failover = st["fo"] != false) }
+            return
+        }
         val bm = Settings.buyModeOf(st["bm"].asStr()?.takeIf { it in Settings.BUY_MODES } ?: return)
         val atMs = ((st["at"].asDouble() ?: return) * 1000).toLong()
         val cur = store.settings()
@@ -874,19 +961,19 @@ class Link(private val store: Store, private val net: LinkNet,
      *  label - the same answer the buying itself goes by (Engine.mayBuyHere). Until 1.1.12 the labels had a rule of their own: a phone
      *  that came second behind another phone / tablet said "the desktop buys" (also with the PC off), said "standby" while it was in
      *  fact buying together with the other one, and let itself sleep meanwhile.
-     *  -> "here" (this device buys) | "pc" (the running PC buys) | "other" (another phone / tablet buys) | "none" (this device is set to
+     *  -> "here" (this device buys) | "pc" (the running PC buys) | "watch" (the PC only watches too) | "none" (this device is set to
      *  leave buying to the PC and not to take over - and the PC is not buying now). */
-    fun buyRole(buyMode: String, failover: Boolean, raceOn: Boolean): String {
+    fun buyRole(buyMode: String, failover: Boolean): String {
         if (!linked()) return "here"
-        if (otherPhoneBuys() && !(raceOn && buyMode != "pc")) return "other"
         if (buyMode != "pc") return "here"
-        return when { desktopBuys() -> "pc"; pcHanded() -> "other"; failover -> "here"; else -> "none" }
+        return when { desktopBuys() -> "pc"; pcHanded() -> "watch"; failover -> "here"; else -> "none" }
     }
 
     /** 2.3: the PC does not buy on Amazon because a linked phone / tablet buys there instead (not because it stopped). */
     fun pcHanded(): Boolean {
         val sn = snap ?: return false
         if (!sn.first) return false
+        if (pcOnlyWatches()) return true           // 1.1.21: YOU switched the PC's buying off - whether it runs or not, nothing is taken over from it
         val p = sn.second
         return p["r"].asStr() == "desktop" && !p["amz"].asBool() && p["hand"].asBool() && !p["bye"].asBool() && nowS() - (p["at"].asDouble() ?: 0.0) < DESK_SILENT && !pcOffNow()
     }
@@ -961,7 +1048,8 @@ class Link(private val store: Store, private val net: LinkNet,
         val pr = pres
         val pcAt = pcSeen(sn.second)
         val pcPost = sn.second["at"].asDouble() ?: 0.0
-        if (pcAt > 0) out += Device(sn.second["d"].asStr() ?: "pc", true, false, "PC (Restalker)", "", false, 0, (t - pcAt).toLong(),
+        val pcId = sn.second["d"].asStr() ?: "pc"
+        if (pcAt > 0) out += Device(pcId, true, false, "PC (Restalker)", if (snapWho[pcId] ?: sn.second["amz"].asBool()) "both" else "pc", false, 0, (t - pcAt).toLong(),
             pr.values.filter { it.r == "desktop" }.maxByOrNull { it.at }?.vn ?: "", syncAgoS = if (pcPost > 0) (t - pcPost).toLong() else -1)
         val st = store.settings()
         out += Device(dev, false, true, myName, st.buyMode, st.failover, 0, 0)
@@ -989,7 +1077,9 @@ class Link(private val store: Store, private val net: LinkNet,
         val bm = Settings.buyModeOf(mode)
         val s = load()
         if (LinkCrypto.parse(s.code) == null) return false
-        pendingSet = linkedMapOf("d" to target, "bm" to bm, "fo" to failover, "at" to nowS())
+        whoSync(s)
+        s.wb[target.take(20)] = Who(bm != "pc", (s.wb[target]?.n ?: 0L) + 1, s.dev)      // 1.1.21
+        pendingSet = linkedMapOf("d" to target, "bm" to bm, "fo" to failover, "at" to nowS())      // (an app older than 1.1.21 takes it from here)
         s.phones[target]?.let { s.phones[target] = LinkedHashMap(it).also { m -> m["bm"] = bm; m["fo"] = failover } }   // (shown at once)
         s.dirty = true
         try { postNow(s) } catch (e: Exception) { save(s); remember(s); return false }
@@ -1032,8 +1122,9 @@ class Link(private val store: Store, private val net: LinkNet,
         val also = if (others > 0) " ($others other phone${if (others == 1) "" else "s"} / tablet linked)" else ""
         // 1.1.9: with the shared lock on, "another phone buys" is not "this one stands by" - they buy together (the owner's report said
         // "this one stands by" while this phone was checking out)
-        val mine = if (otherPhoneBuys() && raceReady() && store.settings().buyMode != "pc") "This phone and your other phone / tablet both buy; only one order is placed."
-            else if (otherPhoneBuys()) "Another phone / tablet buys; this one stands by." else "This phone buys."
+        val me = buyRole(store.settings().buyMode, store.settings().failover) == "here"
+        val mine = if (otherPhoneBuys() && me) "This phone and your other phone / tablet both buy."
+            else if (otherPhoneBuys()) "Your other phone / tablet buys; this one only watches." else if (me) "This phone buys." else "This phone only watches."
         val behind = pcSyncBehindS()
         return true to when {
             // 1.0.4: the PC IS running (the relay heard it) - only its product updates are not arriving on the link channel
@@ -1042,10 +1133,8 @@ class Link(private val store: Store, private val net: LinkNet,
             // 1.1.10: the relay said the PC's program stopped and it did not come back - this phone has taken over
             pcOffNow() -> "Linked - the PC's Restalker is not running (its program stopped ${Ago.words(((nowS() - pcOffSinceS()) * 1000).toLong())}). $mine$also"
             nowS() - at >= DESK_SILENT -> "Linked - desktop silent since $heard. $mine$also"
-            peer["hand"].asBool() && !peer["amz"].asBool() -> "Linked - the PC leaves Amazon to your phones (heard $heard). " +
-                (if (store.settings().buyMode == "both") mine else "This one only watches.") + also
-            !peer["amz"].asBool() -> "Linked - desktop auto-buy is off. $mine$also"
-            store.settings().buyMode == "both" -> "Linked - the PC and this device both buy (heard $heard); only one order is placed.$also"
+            !peer["amz"].asBool() -> "Linked - the PC only watches (heard $heard). $mine$also"
+            store.settings().buyMode != "pc" -> "Linked - the PC and this device both buy (heard $heard).$also"
             else -> "Linked - desktop buys (heard $heard). This device only watches" + (if (store.settings().failover) " (it takes over if the PC stops)." else ".") + also
         }
     }

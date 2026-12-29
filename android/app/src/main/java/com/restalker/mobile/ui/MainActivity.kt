@@ -12,7 +12,6 @@ import android.webkit.CookieManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -161,7 +160,10 @@ class MainActivity : ComponentActivity() {
         // 1.1.13 (Play Console, 2026-12-01: "Edge-to-edge may not display for all users"): from Android 15 on every app draws behind the
         // system bars, and this app already keeps its content clear of them there (the screens' own insets). The same is now asked for
         // on older Android, so every phone shows the app the same way.
-        try { enableEdgeToEdge() } catch (e: Throwable) { }
+        try {
+            androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
+            androidx.core.view.WindowInsetsControllerCompat(window, window.decorView).apply { isAppearanceLightStatusBars = true; isAppearanceLightNavigationBars = true }
+        } catch (e: Throwable) { }
         setContent { RkTheme { Screen() } }
     }
 

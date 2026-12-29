@@ -5,6 +5,7 @@ import com.restalker.mobile.core.LinkCrypto
 import com.restalker.mobile.core.MiniJson
 import com.restalker.mobile.core.asDouble
 import com.restalker.mobile.core.asList
+import com.restalker.mobile.core.asLong
 import com.restalker.mobile.core.asMap
 import com.restalker.mobile.core.asStr
 import java.util.concurrent.ConcurrentHashMap
@@ -80,7 +81,7 @@ object GoListener {
                         val text = m["message"].asStr()
                         val o = MiniJson.obj(LinkCrypto.unseal(sec, text) ?: continue) ?: continue
                         val r = o["r"].asStr()
-                        if (r != "desktop" && !(r == "phone" && o["d"].asStr() != dev && o.containsKey("go"))) continue    // (1.1.9: another phone of yours)
+                        if (r != "desktop" && !(r == "phone" && o["d"].asStr() != dev && (o.containsKey("go") || o.containsKey("news")))) continue    // (1.1.9: another phone of yours)
                         if (!DeskLink.get().fresh(text)) continue          // (1.0.6: the same signal also comes with the relay's round - once)
                         take(o)
                         if (!wanted()) break
@@ -97,6 +98,15 @@ object GoListener {
 
     /** One message from the PC (public for the tests). */
     fun take(o: Map<String, Any?>) {
+        // 1.1.21: what the PC or another of your devices does with a store's cart this moment (you share one cart there - CartNews)
+        o["news"].asMap()?.let { x ->
+            val a = x["a"].asStr() ?: return@let
+            val at = o["at"].asDouble() ?: 0.0; val t = System.currentTimeMillis()
+            if (!Regex("[A-Z0-9]{10}").matches(a) || (at > 0 && Math.abs(t / 1000.0 - at) > 180)) return@let
+            heard++
+            com.restalker.mobile.core.CartNews.put(x["k"].asStr() ?: "", x["s"].asStr() ?: "", if (o["r"].asStr() == "desktop") "PC" else "device " + (o["d"].asStr() ?: "").takeLast(4), (x["n"].asLong() ?: 1L).toInt(), a, t)
+            return
+        }
         o["go"].asMap()?.let { g ->
             val a = g["a"].asStr() ?: return@let
             if (!Regex("[A-Z0-9]{10}").matches(a)) return@let
