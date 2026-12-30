@@ -249,7 +249,7 @@ object Trackers {
             // 1.1.19 (owner, 2026-12-14: "I also want that information to be sent back to the pool ... More is better"): also an
             // alert that names no store at all (this phone looks at Amazon for it, so the others may too) - until 1.1.18 only one
             // that said "Amazon". An alert that names only ANOTHER store never gets here (TrackerMatch).
-            run {
+            if (pkg != "post") run {                                   // (1.1.22: a public post is read by every Restalker itself: not sent round)
                 // pooled (1.1.9): your own linked devices hear it at once on the sealed line between them; and - only when you share
                 // with the crowd - the relay hands it on to every Restalker watching the product (the product, the tracker's name
                 // and the price; nothing else of the alert)

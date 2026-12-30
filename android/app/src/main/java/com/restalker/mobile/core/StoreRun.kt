@@ -275,7 +275,8 @@ class StoreRun(private val page: Page, private val clock: Clock, private val s: 
                         // 1.1.14 (the owner's phone, 2026-12-03: GameStop's Add to Cart was waited for 90 s, twice): the long wait is for
                         // a store that puts buyers in a QUEUE (Target, Walmart); elsewhere the cart is looked at after 20 s at most
                         val queue = s.key == "target" || s.key == "walmart" || s.key == "bestbuy"
-                        var a = press(mapOf("bb" to "add", "maxQueueMs" to (if (queue) 60_000 else 0)), if (queue) 90 else 20)
+                        // (Best Buy's page part says after 15 s whether there is a line: a page that is dead is not waited for longer than that)
+                        var a = press(mapOf("bb" to "add", "maxQueueMs" to (if (s.key == "bestbuy") 15_000 else if (queue) 60_000 else 0)), if (s.key == "bestbuy") 45 else if (queue) 90 else 20)
                         // 1.1.22 (Best Buy's line lasted over 7 minutes on 2026-12-29; until 1.1.21 the place in it was given up after a minute):
                         // this device stays in the store's waiting line for as long as the store keeps it open. It leaves it only when the
                         // product is sold out, another of your devices has it in the cart, or it is not to be bought any more.
