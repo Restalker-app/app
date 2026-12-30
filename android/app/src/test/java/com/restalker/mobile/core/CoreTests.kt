@@ -5419,6 +5419,28 @@ object CoreTests {
             val bad = Central.take(st, signed("""{"v":1,"n":6,"words":7,"feed":{"live":"x","list":"https://evil.example/bsky.app"}}"""), false, 2_000L, pub) && bb("SEE_DETAILS") == "in" && Central.feedLive().isEmpty() && Central.feedList() == null
             Central.reset(); println("    335: $before $took $after $bad"); before && took && after && bad
         }
+        t("336_a_booster_box_that_no_longer_says_play_and_the_decks_of_one_set_are_told_apart") {
+            // 1.1.22: Best Buy's and Amazon's names of the Nauctis line (read 2026-12-29), and the pages that must never pass for them
+            val B = Stores.byKey("bestbuy")!!; val W = Stores.byKey("walmart")!!; val u = "https://www.bestbuy.com/product/x/JJ8VP74ST6"; val w = "https://www.walmart.com/ip/x/123456789"
+            fun prod(name: String, kind: String) = Product(id = "x$name", asin = "B0" + Math.abs(name.hashCode()).toString().padStart(8, '0').take(8), name = name, kind = kind, set = "Nauctis", tokens = Tokens.fromTitle(name), cap = 100.0)
+            val play = prod("Nauctis Play Booster Box", "play_booster_box"); val coll = prod("Nauctis Collector Booster Box", "box"); val blood = prod("Nauctis Blood in the Water Precon Commander Deck", "other")
+            val merf = prod("Nauctis Merfolk Regiment Precon Commander Deck", "other"); val all4 = prod("Nauctis Commander Deck Bundle (All 4 Decks)", "bundle")
+            val P = "Wizards of the Coast - Magic: The Gathering Nauctis: The Sunken Realm "
+            val rows = listOf(
+                Triple(play, P + "Booster Box (30 Packs)", true), Triple(play, P + "Play Booster Box", true), Triple(play, P + "Booster Display", true),
+                Triple(play, P + "Collector Booster Box (12 Packs)", false), Triple(play, P + "Collecter Booster Box", false), Triple(play, P + "Collector Booster Omega Box", false), Triple(play, P + "Bundle (9 Boosters)", false),
+                Triple(play, P + "Draft Night Box", false), Triple(play, "Magic: The Gathering The Hobbit Booster Box (30 Packs)", false), Triple(play, P + "Jumpstart Booster Box", false),
+                Triple(coll, P + "Booster Box (30 Packs)", false), Triple(coll, P + "Collector Booster Box (12 Packs)", true),
+                Triple(blood, P + "Commander Deck - Blood in the Water", true), Triple(blood, P + "Commander Deck - Merfolk Regiment", false), Triple(blood, P + "Commander Deck - Seal the Deal", false),
+                Triple(blood, P + "Premium Commander Deck - Blood in the Water", false), Triple(blood, P + "Commander Deck", false), Triple(merf, P + "Commander Deck - Merfolk Regiment", true), Triple(merf, P + "Commander Deck - Terrors of the Abyss", false))
+            val bad = rows.filter { (p, title, want) -> listOf(B to u, W to w).any { (s, l) -> (Stores.identityProblem(p, s, l, title, if (s === W) "123456789" else null) == "") != want } }.map { it.first.name + " / " + it.second.removePrefix(P) }
+            // the words asked of Amazon's page and of a cart row are the ones the stores write
+            val tk = Tokens.forStores(play.tokens); val dk = Tokens.forStores(merf.tokens); val a4 = Tokens.forStores(all4.tokens)
+            val words = "play" !in tk && "box" !in tk && tk.containsAll(listOf("nauctis", "booster")) && "precon" !in dk && dk.containsAll(listOf("nauctis", "merfolk", "regiment")) && a4.size >= 2 && Tokens.forStores(listOf("play")) == listOf("play") &&
+                Tokens.forbidden(play.name).containsAll(listOf("collector", "omega")) && Tokens.forbidden(coll.name).isEmpty() && Tokens.forbidden(merf.name) == listOf("premium", "all 4") && Tokens.forbidden(all4.name) == listOf("premium") &&
+                Tokens.forbidden("Nauctis Premium Commander Deck Bundle (All 4 Decks)").isEmpty() && Tokens.forbidden("Play Booster Box with a collector card").none { it == "collector" }
+            println("    336: wrong=$bad words=$words $tk $dk $a4"); bad.isEmpty() && words
+        }
         t("331_discord_is_offered_with_its_switch_off_and_restalkers_own_posts_do_not_go_round") {
             val T = TrackerApps
             val off = T.OFFERED.any { it.first == "com.discord" } && !T.known("com.discord") && T.ALL.none { it.first == "com.discord" }

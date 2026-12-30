@@ -110,7 +110,7 @@ class StoreRun(private val page: Page, private val clock: Clock, private val s: 
      *  (nothing is pressed). */
     fun run(job: Job, stillWanted: () -> Boolean, beforePlace: (Double) -> String?): Result {
         val want = LinkedHashMap<String, Any?>()
-        want["sku"] = Stores.sku(s, job.url); want["tokens"] = emptyList<String>(); want["forbid"] = emptyList<String>(); want["name"] = job.name
+        want["sku"] = Stores.sku(s, job.url); want["tokens"] = emptyList<String>(); want["forbid"] = Tokens.forbidden(job.name); want["name"] = job.name
         if (job.skuAlt.isNotEmpty()) want["skuAlt"] = job.skuAlt.distinct()
         val cap = job.cap
         var cartMine = false; var submitted = false
@@ -552,7 +552,8 @@ class StoreRun(private val page: Page, private val clock: Clock, private val s: 
         const val FEES_MAX = 6.0
         const val SHIP_MAX = 20.0
         const val CONFIRM_WAIT_MS = 90_000L
-        private val NOISE = setOf("the", "and", "for", "with", "new", "pack", "black", "white", "size", "count")
+        private val NOISE = setOf("the", "and", "for", "with", "new", "pack", "black", "white", "size", "count",
+            "precon", "preconstructed", "play", "box", "display", "all", "decks")          // (1.1.22: words the stores write another way or not at all)
         private val KEEP_CART = setOf("signin", "check", "unclear", "cancelled")
     }
 }

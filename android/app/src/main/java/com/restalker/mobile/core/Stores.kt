@@ -229,11 +229,11 @@ object Stores {
     private fun boosterRx(b: String) = Regex("\\b" + (if (b == "collector") "collect[oe]r" else b) + "s? boosters?\\b")
     /** Words that say what KIND of product it is - they do not tell one set's product from another's. */
     private val GENERIC = setOf("collector", "collecter", "booster", "boosters", "bundle", "display", "play", "draft", "set", "gift", "secret", "lair",
-        "deck", "edition", "single", "case", "commander")
+        "deck", "edition", "single", "case", "commander", "box", "decks", "all")
     /** A product's own name, without what a shop adds to it: Amazon's long title ("... Collector Booster Box | 12 Packs + 1 Foil Box
      *  Topper Card | Collectible Trading Card Game") names the product before the first "|", " - ", "(" or ",". */
     private fun nameWords(name: String): List<String> =
-        Tokens.fromTitle(Tcg.query(name).split(" - ", " (", ",").first().trim()).map { flat(it) }.filter { it.length >= 3 }.distinct()
+        Tokens.fromTitle(Tcg.query(name).split(" - ", " (", ",").first().trim()).map { flat(it) }.filter { it.length >= 3 && it !in Tokens.UNWRITTEN }.distinct()
     private fun word(t: String, w: String) = Regex("\\b" + Regex.escape(w) + "\\b").containsMatchIn(t)
 
     /** Why a store's page is NOT this product ("" = it is). The link is the anchor: it comes from the central list or from your own
@@ -256,7 +256,10 @@ object Stores {
         val nameFlat = flat(p.name)
         val mine = BOOSTERS.filter { boosterRx(it).containsMatchIn(nameFlat) }
         if (mine.isNotEmpty()) {
-            for (b in mine) if (!boosterRx(b).containsMatchIn(t)) return "the page does not say ${b.replaceFirstChar { it.uppercase() }} Booster: \"${title.take(70)}\""
+            // 1.1.22: since 2027 the play booster is just called "Booster" ("Nauctis: The Sunken Realm Booster Box (30 Packs)"): a page that names
+            // no kind of booster at all is the play booster's - told by what it does NOT say
+            val plain = Regex("\\bboosters?\\b").containsMatchIn(t) && BOOSTERS.none { boosterRx(it).containsMatchIn(t) } && !Regex("\\b(omega|deck|bundle)\\b").containsMatchIn(t)
+            for (b in mine) if (!boosterRx(b).containsMatchIn(t) && !(b == "play" && plain)) return "the page does not say ${b.replaceFirstChar { it.uppercase() }} Booster: \"${title.take(70)}\""
             BOOSTERS.firstOrNull { it !in mine && boosterRx(it).containsMatchIn(t) }?.let {
                 return "the page shows a ${it.replaceFirstChar { c -> c.uppercase() }} Booster product, not this one: \"${title.take(70)}\"" }
         }
@@ -276,6 +279,12 @@ object Stores {
         val setHave = setWords.count { it in t }
         val setNeed = when { setWords.size <= 2 -> setWords.size; setWords.size == 3 -> 2; else -> (setWords.size * 6 + 9) / 10 }
         val ownWords = toks.filter { it !in setWords && it !in GENERIC }
+        // 1.1.22: the decks of one set differ ONLY in their own names ("Blood in the Water", "Merfolk Regiment"): a page that carries none of this deck's
+        // own words is another deck - also under the link's own number. A premium deck is another product than the plain one.
+        if (Regex("\\bdecks?\\b").containsMatchIn(nameFlat)) {
+            if (ownWords.isNotEmpty() && ownWords.none { word(t, it) }) return "the page is another deck of this set: \"${title.take(70)}\""
+            if (word(t, "premium") && !word(nameFlat, "premium")) return "the page shows the premium deck, not this one: \"${title.take(70)}\""
+        }
         if (setHave < setNeed && !(same && ownWords.isNotEmpty() && ownWords.all { word(t, it) }))
             return "the page does not name this set (${p.set}): \"${title.take(70)}\""
         if (toks.isEmpty()) return ""
