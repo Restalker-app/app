@@ -184,6 +184,8 @@ object CoreTests {
         var noTotals = false                                        // 1.1.15: the checkout shows no total, tax or shipping at all
         var pageCut = false                                         // 1.1.15: the product pages cannot be loaded (the connection is cut)
         var orderShown = true; var addQty = 1; var cartPrice: Double? = null; var addFails: String? = null
+        // 1.1.22: Best Buy's waiting line: its add request says "one more step", the page's button leads into a line that is open until [lineUntil]
+        var lineUntil: Long? = null; var lineAsks = 0; var inLine: () -> Unit = {}
         var places = 0; val orders = ArrayList<String>(); var cvvTyped = 0; var adds = 0
         var signedIn: Boolean? = true; var acctSigned: Boolean? = null; var greets = 0; var accts = 0; var buyNowDead = false
         var lockAtPlace: Boolean? = null; var store: Store? = null; var asinAtPlace = ""
@@ -225,6 +227,10 @@ object CoreTests {
                 "add" -> {
                     addFails?.let { return mapOf("ok" to false, "error" to it) }
                     val it = item(u) ?: return mapOf("ok" to false, "error" to "no Add to cart button")
+                    if (!it.stock) return mapOf("ok" to false, "soldOut" to true)
+                    lineUntil?.let { t -> if (pg.clock.now() < t) { lineAsks++; inLine(); if (!it.stock) return mapOf("ok" to false, "soldOut" to true); val ms = (msg["maxQueueMs"].asLong() ?: 0L).coerceAtLeast(15_000L)
+                        if (pg.clock.now() + ms < t) { pg.clock.sleep(ms); return mapOf("ok" to false, "queued" to true, "error" to "still in the queue") }
+                        pg.clock.sleep(t - pg.clock.now()) } }
                     if (!it.stock) return mapOf("ok" to false, "soldOut" to true)
                     adds++
                     if (joins) cart.firstOrNull { l -> l["sku"] == it.sku }?.let { l -> val q = (l["qty"] as Int) + 1; l["qty"] = q; l["price"] = (it.price ?: 0.0) * q; return mapOf("ok" to true) }
@@ -2372,9 +2378,28 @@ object CoreTests {
             val both = TrackerMatch.match("Target and Amazon: Edge of Eternities Bundle", ps)
             val partial = TrackerMatch.match("Amazon: Final Fantasy Commander Deck", ps)
             // the box, not also the single booster (the longer name wins); the product named only by common words is never matched by name
-            box.map { it.product.id } == listOf("a") && box[0].amazon && nostore.single().product.id == "b" && !nostore[0].amazon && walmart.isEmpty() &&
-                both.single().product.id == "b" && both[0].amazon && partial.isEmpty() && TrackerMatch.match("", ps).isEmpty() &&
+            box.map { it.product.id } == listOf("a") && box[0].amazon && nostore.single().product.id == "b" && !nostore[0].amazon && nostore[0].stores.isEmpty() && walmart.single().let { it.product.id == "a" && it.stores == setOf("walmart") && !it.amazon } &&
+                both.single().product.id == "b" && both[0].amazon && both[0].stores == setOf("target") && partial.isEmpty() && TrackerMatch.match("", ps).isEmpty() &&
                 TrackerMatch.cleanName("TYPA <Restocks>! \u2728") == "TYPA Restocks" && TrackerMatch.cleanName("x".repeat(90)).length == 40
+        }
+        t("337_a_tracker_alert_for_another_store_is_looked_at_in_that_store_and_no_other") {
+            fun q(id: String, n: String) = Product(id = id, asin = "B0TEST" + id.uppercase().padStart(4, '0'), name = n, tokens = Tokens.fromTitle(Tcg.query(n)), watch = true)
+            val ps = listOf(q("slb", "Nauctis Secret Lair Bundle"), q("box", "Nauctis Collector Booster Box"), q("deck", "Nauctis Merfolk Regiment Precon"), q("hob", "The Hobbit Collector Booster Box"), q("play", "Nauctis Play Booster Box"))
+            fun r(x: String) = TrackerMatch.match(x, ps).map { "${it.product.id}:${it.stores.sorted().joinToString("+")}:${it.amazon}" }
+            val cases = listOf(
+                "IN STOCK at Best Buy!\nMagic: The Gathering Nauctis: The Sunken Realm Secret Lair Bundle in stock for $94.99" to listOf("slb:bestbuy:false"),
+                "IN STOCK at BestBuy!\nMagic: The Gathering Nauctis, the Sunken Realm Collector Booster Box $349.99" to listOf("box:bestbuy:false"),
+                "Target restock: The Hobbit Collector Booster Box" to listOf("hob:target:false"),
+                "Best Buy: Magic: The Gathering Nauctis: The Sunken Realm Booster Box (30 Packs) $159.99" to listOf("play:bestbuy:false"),
+                "Walmart + Amazon: The Hobbit Collector Booster Box" to listOf("hob:walmart:true"),
+                "The Hobbit Collector Booster Box dropped below your target price of $480" to listOf("hob::false"),
+                "Amazon: The Hobbit Collector Booster Box hit your target price" to listOf("hob::true"),
+                "IN STOCK at TcgPlayer!\nThe Hobbit Collector Booster Box $489" to listOf<String>(),
+                "eBay: The Hobbit Collector Booster Box" to listOf<String>(),
+                "GameStop: Star Trek Collector Booster Box" to listOf<String>())
+            val bad = cases.filter { r(it.first) != it.second }
+            bad.forEach { println("    337: ${it.first.take(60)} -> ${r(it.first)} wanted ${it.second}") }
+            bad.isEmpty()
         }
         t("229_the_pcs_buttons_are_taken_only_as_a_ticket_or_an_https_address_at_most_three") {
             val l = PcButtons.take(listOf(mapOf("l" to "Approve $6.99 shipping", "b" to "rk1 AbCdEfGhIjKlMnOpQrStUv"), mapOf("l" to "Do not buy", "b" to "rk1 ZZZZZZZZZZZZZZZZZZZZZZZZ"),
@@ -2910,7 +2935,7 @@ object CoreTests {
             w.runFor(29 * 60_000L)
             val rested = w.amz.storeOpens.size == 1 && w.amz.pressed.isEmpty() && w.said.needYou.count { it.contains("Target wants to check it's you") } == 1 && shop.places == 0
             w.runFor(60 * 60_000L)
-            val longer = w.amz.storeOpens.size == 2 && w.said.needYou.count { it.contains("Target wants to check it's you") } == 1      // 30 min, then 60: the second look, no second message within the hour
+            val longer = w.amz.storeOpens.size == 3 && w.said.needYou.count { it.contains("Target wants to check it's you") } == 1      // 1.1.22: 30 min was too short, then 48 (learnt; until 1.1.21 fixed 30, 60): two more looks, no second message within the hour
             shop.check = null; w.runFor(70 * 60_000L)
             val back = shop.places == 1 && w.p(A).purchased                                       // the check is gone (you answered it): it goes on by itself
             // a check at the checkout: stopped there, nothing ordered
@@ -3608,9 +3633,9 @@ object CoreTests {
             val shop6 = w6.atStore(A, "bestbuy", 100.0, buy = true, price = 89.99, sku = sku)
             w6.amz.fetch = { _, _ -> 435 to "" }
             w6.runFor(100 * 60_000L)
-            val refusedOnce = w6.amz.fetched.size == 1 && shop6.places == 1 && w6.p(A).purchased && w6.store.log().any { it.contains("refuses its quick check for this browser right now (it answered 435)") }
+            val refusedOnce = w6.amz.fetched.size == 3 && shop6.places == 1 && w6.p(A).purchased && w6.store.log().any { it.contains("refuses its quick check for this browser right now (it answered 435)") }
             w6.runFor(30 * 60_000L)
-            val fallback = unreadable && refusedOnce && w6.amz.fetched.size == 2                    // ... asked again after the 2 hours
+            val fallback = unreadable && refusedOnce && w6.amz.fetched.size == 3                    // ... 1.1.22: asked after 30, then 48 more minutes, then longer (learnt; until 1.1.21 fixed 2 hours)
             // Target and Walmart have no quick check: never asked
             val w5 = World(); w5.batt = 80 to true; w5.atStore(A, "target", 100.0, false, storeOn = false); w5.amz.fetch = { _, _ -> 200 to "{}" }; w5.runFor(15 * 60_000L)
             val noOthers = w5.amz.fetched.isEmpty() && w5.amz.storeOpens.isNotEmpty()
@@ -3827,7 +3852,7 @@ object CoreTests {
             val amz = "IN STOCK at Amazon!\nMagic: The Gathering - The Hobbit Collector Booster Box in stock for \$455.88 (MSRP) • Affiliate"
             val h1 = TrackerMatch.match(amz, ps)
             val box = h1.map { it.product.id } == listOf("h") && h1[0].amazon
-            val walmart = TrackerMatch.match("IN STOCK at Walmart!\nMagic the Gathering Star Trek Collector Booster Box in stock for \$399.99 (Under MSRP) • Affiliate", ps).isEmpty()
+            val walmart = TrackerMatch.match("IN STOCK at Walmart!\nMagic the Gathering Star Trek Collector Booster Box in stock for \$399.99 (Under MSRP) • Affiliate", ps).all { it.stores == setOf("walmart") && !it.amazon }
             val tcg = TrackerMatch.match("IN STOCK at TcgPlayer!\nMagic: The Gathering The Hobbit Collector Booster Pack in stock for \$49.99 (Above MSRP) • Affiliate", ps).isEmpty()
             val alert = TrackerMatch.looksLikeAlert(amz) && TrackerMatch.looksLikeAlert("Restock! https://www.amazon.com/dp/B0GXC89N66") && TrackerMatch.looksLikeAlert("Hobbit box available now")
             val chat = !TrackerMatch.looksLikeAlert("did you get the Hobbit Collector Booster Box for your birthday?") && !TrackerMatch.looksLikeAlert("www.trackalacker.com | This site has been updated in the background.")
@@ -5318,6 +5343,81 @@ object CoreTests {
             val on = looks(true); val off = looks(false)
             println("    335: learnt=$learnt chance=$chance few=$few pc=$pc on=$on off=$off | ${a.text({ "Hobbit" }, mid).lines().last()}")
             learnt && chance && few && pc && on.first >= off.first * 17 / 10 && on.second >= off.second - 2
+        }
+        t("332_best_buys_see_details_is_on_sale_and_its_waiting_line_is_waited_through") {
+            val A = "B0TEST0001"; val sku = "6697212"
+            fun bb(state: String, price: Double, can: Boolean = true) = """[{"sku":{"skuId":"$sku","buttonState":{"buttonState":"$state","purchasable":$can},"price":{"currentPrice":$price}}}]"""
+            fun read(st: String, can: Boolean = true) = StoreLight.read("bestbuy", bb(st, 89.99, can))[sku]?.state
+            val words = read("SEE_DETAILS") == "in" && read("COMING_SOON") == "out" && read("SOLD_OUT") == "out" && read("SEE_DETAILS", false) == "out"
+            val constrained = 400 to """{"errorSummary":{"errorCode":"CONSTRAINED_ITEM","message":"Everyone goes through one more step before it can be added to the cart."}}"""
+            fun world(lineMs: Long, set: (World, FakeShop) -> Unit = { _, _ -> }): Pair<World, FakeShop> {
+                val w = World(); w.batt = 80 to true
+                val shop = w.atStore(A, "bestbuy", 100.0, buy = true, price = 89.99, sku = sku)
+                w.amz.fetch = { _, _ -> 200 to bb("SEE_DETAILS", 89.99) }; w.amz.post = { _, _ -> constrained }
+                shop.lineUntil = w.clock.t + lineMs; set(w, shop); return w to shop
+            }
+            // a line of 9 minutes: this device stays in it, puts ONE piece into the cart when it is let in, and buys
+            val (w1, s1) = world(9 * 60_000L); w1.runFor(15 * 60_000L)
+            val through = s1.places == 1 && s1.adds == 1 && w1.p(A).purchased && s1.lineAsks > 20 && w1.store.log().any { it.contains("waiting line") }
+            // sold out while it stands in the line: nothing ordered, no error storm
+            val (w2, s2) = world(30 * 60_000L) { w, sh -> sh.inLine = { if (sh.lineAsks == 9) { sh.items.values.forEach { it.stock = false }; w.amz.fetch = { _, _ -> 200 to bb("SOLD_OUT", 89.99) } } } }; w2.runFor(9 * 60_000L)
+            val soldOut = s2.places == 0 && s2.adds == 0 && !w2.p(A).attempted && s2.lineAsks == 9
+            // switched off by you while it stands there: out of the line at once
+            val (w3, s3) = world(60 * 60_000L) { w, sh -> sh.inLine = { if (sh.lineAsks == 9) w.store.update(w.p(A).id) { it.copy(buy = false) } } }; w3.runFor(9 * 60_000L)
+            val off = s3.places == 0 && s3.lineAsks == 9
+            // its product page is not opened to this device (Best Buy does that to an app's browser): said plainly, nothing ordered, not tried without end
+            val (w4, s4) = world(60_000L) { _, sh -> sh.pageCut = true }; w4.runFor(20 * 60_000L)
+            val refused = s4.places == 0 && s4.adds == 0 && w4.store.log().any { it.contains("does not open the product page on this device") } && w4.amz.storeOpens.size < 60
+            // ... and when its request simply works (no line), nothing of this is in the way
+            val (w5, s5) = world(0L) { w, sh -> w.amz.post = { _, _ -> sh.cart.add(mutableMapOf("title" to "Magic: The Gathering The Hobbit Collector Booster Box (12 Packs)", "sku" to sku, "qty" to 1, "price" to 89.99)); 200 to "{}" } }; w5.runFor(2 * 60_000L)
+            val plain = s5.places == 1 && s5.lineAsks == 0
+            // another of your devices gets through first and has it in the shared cart: this one goes to the cart and orders too - no second piece added
+            val (w6, s6) = world(60 * 60_000L) { w, sh -> w.nBuyers = 2; sh.inLine = { if (sh.lineAsks == 9) { sh.other(1); CartNews.put("added", "bestbuy", "PC", 1, A, w.clock.t) } } }; w6.runFor(9 * 60_000L)
+            val other = s6.places == 1 && s6.adds == 0 && s6.lineAsks == 9; CartNews.clear()
+            println("    332: words $words, through $through (${s1.lineAsks} looks in the line), sold out $soldOut, off $off, other first $other, refused $refused (${w4.amz.storeOpens.size} pages), plain $plain")
+            words && through && soldOut && off && refused && plain && other
+        }
+        t("333_restock_buddys_posts_are_read_and_mean_the_right_product_at_the_right_store") {
+            fun pr(id: String, n: String) = Product(id, id.padEnd(10, '0').uppercase(), n, watch = true, tokens = emptyList())
+            val slb = pr("b0slb", "Nauctis Secret Lair Bundle"); val cbb = pr("b0cbb", "Nauctis Collector Booster Box"); val decks = pr("b0dck", "Nauctis Commander Deck Bundle (All 4 Decks)"); val P = listOf(slb, cbb, decks)
+            fun hits(t: String) = Buddy.restock(t)?.let { TrackerMatch.match(it, P).map { h -> h.product.id to h.stores } }
+            val a = hits("Magic: The Gathering Nauctis: The Sunken Realm Secret Lair Bundle\nPre-order open at Best Buy, $94.99 (list price)") == listOf("b0slb" to setOf("bestbuy"))
+            val b = hits("Magic: The Gathering Nauctis, the Sunken Realm Collector Booster Display\nBack in stock at Best Buy, $349.99 (list price)") == listOf("b0cbb" to setOf("bestbuy"))
+            val c = hits("Magic: The Gathering Nauctis: The Sunken Realm Commander Deck Bundle\nBack in stock at Target, $199.99") == listOf("b0dck" to setOf("target"))
+            val none = listOf("Magic: The Gathering Nauctis: The Sunken Realm Secret Lair Bundle\nBack in stock at Walmart (reseller), $148.97", "Magic: The Gathering Nauctis: The Sunken Realm Secret Lair Bundle\nSold out at Best Buy", "good morning", "a\nb", "", null).all { Buddy.restock(it) == null }
+            val at = "2026-12-29T10:44:18.000Z"
+            fun line(op: String = "create", did: String = Buddy.DID, col: String = "app.bsky.feed.post", more: String = "") = """{"did":"$did","time_us":1798541058000000,"kind":"commit","commit":{"operation":"$op","collection":"$col","rkey":"k1","record":{"text":"X\\nBack in stock at Target, ${'$'}5","createdAt":"$at"$more}}}"""
+            var mark = 0L; val live = Buddy.live(line()) { mark = it }
+            val liveOk = live != null && live.id == "k1" && live.at == 1798541058000L && mark == 1798541058000000L && Buddy.live(line("delete")) == null && Buddy.live(line(did = "did:plc:other")) == null &&
+                Buddy.live(line(col = "app.bsky.feed.like")) == null && Buddy.live(line(more = ",\"reply\":{}")) == null && Buddy.live("{broken") == null && Buddy.live(null) == null && Buddy.live("""{"kind":"identity"}""") == null
+            val l = Buddy.list("""{"feed":[{"post":{"uri":"at://d/app.bsky.feed.post/new","record":{"text":"n","createdAt":"$at"}}},{"reason":{},"post":{"uri":"at://d/p/repost","record":{}}},{"post":{"uri":"at://d/p/old","record":{"text":"o"}}},7]}""")
+            val listOk = l.map { it.id } == listOf("old", "new") && l[0].at == 0L && Buddy.list("junk").isEmpty() && Buddy.list(null).isEmpty()
+            println("    333: $a $b $c $none $liveOk $listOk"); a && b && c && none && liveOk && listOk
+        }
+        t("334_a_pause_after_a_refusal_learns_its_length_from_the_store") {
+            fun sim(block: (Long) -> Long, days: Double, l: Learn, t0: Long, seed: Long = 1): Pair<Double, Long> { val r = java.util.Random(seed); var t = t0; var last = 0L; var useless = 0; var n = 0; val end = t0 + (days * 86_400_000).toLong()
+                while (t < end) { t += (-Math.log(1 - r.nextDouble()) * 7_200_000).toLong(); val shut = t + block(t); n++
+                    while (true) { val p = l.rest("x", 1_800_000L, t); t += p; val inn = t >= shut; l.tried("x", p, inn, t); if (inn) { last = p; break }; useless++ } }
+                return useless.toDouble() / n to last }
+            val T0 = 1_800_000_000_000L; val m = 60_000L
+            val found = listOf(4L, 20L, 60L, 180L).map { b -> val (u, last) = sim({ b * m }, 3.0, Learn(null), T0); println("    334: the store shuts out for $b min -> pause ${last / m} min, useless tries per refusal ${"%.2f".format(u)}"); last in (b * m * 95 / 100)..(b * m * 150 / 100) }.all { it }
+            val l = Learn(null); val x = sim({ 20 * m }, 1.8, l, T0).second; val y = sim({ 90 * m }, 1.8, l, T0 + 2 * 86_400_000L).second; val z = sim({ 5 * m }, 2.0, l, T0 + 4 * 86_400_000L).second
+            val follows = y in (50 * m)..(140 * m) && z in (4 * m)..(12 * m)
+            val st = World().store; val k = Learn(st); k.tried("Best Buy pages", 1_200_000L, true, T0); val kept = Learn(st).rest("Best Buy pages", 1_800_000L, T0 + 1) == k.rest("Best Buy pages", 1_800_000L, T0 + 1) && Learn(st).rest("Best Buy pages", 1_800_000L, T0 + 15 * 86_400_000L) == 1_800_000L
+            st.writeFile(Learn.FILE, "{bro"); val broken = Learn(st).rest("a", 1_800_000L, T0) == 1_800_000L
+            val hard = Learn(null).let { it.tried("a", 50_000_000L, false, T0); it.rest("a", 1_800_000L, T0) } == Learn.HIGH_MS
+            println("    334: 20 -> 90 -> 5 min: ${x / m} -> ${y / m} -> ${z / m}; kept $kept broken $broken hard $hard"); found && follows && kept && broken && hard
+        }
+        t("335_a_new_stock_word_and_a_moved_feed_are_corrected_from_the_central_settings_without_a_new_version") {
+            val kg = java.security.KeyPairGenerator.getInstance("EC").also { it.initialize(256) }.generateKeyPair(); val pub = java.util.Base64.getEncoder().encodeToString(kg.public.encoded)
+            fun signed(d: String) = MiniJson.write(mapOf("d" to d, "s" to java.util.Base64.getEncoder().encodeToString(java.security.Signature.getInstance("SHA256withECDSA").run { initSign(kg.private); update(d.toByteArray()); sign() })))
+            fun bb(st: String) = StoreLight.read("bestbuy", """[{"sku":{"skuId":"6697212","buttonState":{"buttonState":"$st"},"price":{"currentPrice":9.99}}}]""")["6697212"]?.state
+            Central.reset(); val before = bb("TAP_TO_RESERVE") == "out" && bb("SEE_DETAILS") == "in" && Central.feedLive().isEmpty() && Central.feedList() == null
+            val st = World().store
+            val took = Central.take(st, signed("""{"v":1,"n":5,"words":{"bestbuy":{"TAP_TO_RESERVE":"in","SEE_DETAILS":"out","ADD_TO_CART":"maybe"},"target":{"NEW_WORD":"in"}},"feed":{"live":["wss://jet.eu.bsky.network/subscribe?x=1","ws://a.bsky.network/x","wss://evil.example/x","wss://bsky.network.evil.example/"],"list":"https://api.bsky.app/x?limit=5"}}"""), false, 1_000L, pub)
+            val after = bb("TAP_TO_RESERVE") == "in" && bb("SEE_DETAILS") == "out" && bb("ADD_TO_CART") == "in" && Central.feedLive() == listOf("wss://jet.eu.bsky.network/subscribe?x=1") && Central.feedList() == "https://api.bsky.app/x?limit=5"
+            val bad = Central.take(st, signed("""{"v":1,"n":6,"words":7,"feed":{"live":"x","list":"https://evil.example/bsky.app"}}"""), false, 2_000L, pub) && bb("SEE_DETAILS") == "in" && Central.feedLive().isEmpty() && Central.feedList() == null
+            Central.reset(); println("    335: $before $took $after $bad"); before && took && after && bad
         }
         t("331_discord_is_offered_with_its_switch_off_and_restalkers_own_posts_do_not_go_round") {
             val T = TrackerApps

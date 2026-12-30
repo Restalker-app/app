@@ -183,7 +183,7 @@ class MainActivity : ComponentActivity() {
     private var goTo = mutableStateOf<String?>(null)
     private fun goPlace(i: Intent?) { try { i?.getStringExtra(Notifier.EXTRA_GO)?.let { goTo.value = it; i.removeExtra(Notifier.EXTRA_GO) } } catch (e: Exception) { } }
     override fun onResume() {
-        super.onResume(); shown = true; bump(); ticker.post(tick)
+        super.onResume(); shown = true; bump(); ticker.post(tick); com.restalker.mobile.CrowdNet.look()
         Thread({ try { if (Relay.startup(RkApp.store()) > 0) RkApp.changed() } catch (e: Throwable) { } }, "restalker-startup").start()
         // (back from "allow installs": go on at once - 2.4: only then, NOT after Android's install question closes, which also brings
         // the app back to the front: that asked again in a loop)

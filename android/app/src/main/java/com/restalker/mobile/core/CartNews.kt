@@ -17,6 +17,8 @@ object CartNews {
     @Synchronized fun put(what: String, store: String, who: String, n: Int, a: String, now: Long) {
         if (what !in WORDS || Stores.byKey(store) == null) return
         if (what in setOf("ordered", "refused", "end")) inCo.remove(store to who) else inCo[store to who] = now + CO_MS
+        // 1.1.22: its checkout is over: an "adding" of its own no longer counts - the store may have refused it (the PC says the same since v177)
+        if (what == "end" || what == "refused") news.removeAll { it.what == "adding" && it.store == store && it.who == who && it.a == a }
         if (what != "end") { news.add(N(now, what, store, who, n.coerceIn(1, 9), a)); while (news.size > 200) news.removeAt(0) }
     }
     private fun of(store: String, a: String, since: Long) = news.filter { it.store == store && it.a == a && it.t >= since && it.who != ME }

@@ -84,6 +84,14 @@ object CrowdNet {
         } catch (e: Exception) { }
     }
 
+    /** 1.1.22 (owner 2026-12-29: "It should happen instantly"): somebody opens the app - the central list is read at once (at most every 5 minutes), not only every 6 hours. */
+    @Volatile private var looking = false
+    fun look() {
+        if (looking || (System.currentTimeMillis() - catAt < 5 * 60_000L && catalog.isNotEmpty())) return
+        looking = true
+        Thread({ try { refreshCatalog() } finally { looking = false } }, "list-look").start()
+    }
+
     private fun refreshCatalog() {
         try {
             // 1.1.16: with the products the staff approved in Discord (the relay's one answer - Relay.startup)

@@ -17,14 +17,21 @@ object TrackerMatch {
     private val LINK = Regex("amazon\\.[a-z.]{2,6}/(?:[^\\s/?#]+/)?(?:dp|gp/product|gp/aw/d|gp/offer-listing)/([A-Za-z0-9]{10})", RegexOption.IGNORE_CASE)
     private val ASIN = Regex("(?<![A-Za-z0-9])(B0[0-9A-Z]{8})(?![A-Za-z0-9])")
     private val OTHER = Regex("\\b(walmart|target|best\\s?buy|gamestop|game\\s?stop|tcgplayer|tcg\\s?player|ebay|costco|sam'?s club|barnes|pokemon\\s?center|card\\s?kingdom|star city)\\b", RegexOption.IGNORE_CASE)
+    /** 1.1.22: the stores this app can look at itself, as an alert names them. Until 1.1.21 EVERY alert that named one of them was dropped
+     *  ("another store's restock") - a rule from the time when the app knew only Amazon. ("target price" / "your target" is no store.) */
+    private val OWN = listOf("walmart" to Regex("\\bwalmart\\b", RegexOption.IGNORE_CASE), "bestbuy" to Regex("\\bbest\\s?buy\\b", RegexOption.IGNORE_CASE),
+        "gamestop" to Regex("\\bgame\\s?stop\\b", RegexOption.IGNORE_CASE), "target" to Regex("(?<!your )(?<!below )(?<!under )\\btarget\\b(?!\\s+(?:price|of|\\$))", RegexOption.IGNORE_CASE))
+    fun storesIn(t: String): Set<String> = OWN.filter { it.second.containsMatchIn(t) }.map { it.first }.toSet()
     private val AMAZON = Regex("\\bamazon\\b|\\bamzn\\b|\\ba\\.co/", RegexOption.IGNORE_CASE)
     /** words too common to tell two products apart (each still has to be there; they just cannot be the ONLY thing that fits) */
     private val COMMON = setOf("collector", "booster", "boosters", "play", "set", "draft", "bundle", "display", "commander", "deck", "decks", "edition", "english", "sealed", "new", "mtg")
 
     private val KIND = Regex("\\b(box|bundle|display|case|pack|deck|kit|tin)\\b")
 
-    data class Hit(val product: Product, val how: String, /** the alert names Amazon / carries an Amazon address (it may be fed to the data) */ val amazon: Boolean)
+    data class Hit(val product: Product, val how: String, /** the alert names Amazon / carries an Amazon address (it may be fed to the data) */ val amazon: Boolean,
+        /** 1.1.22: the other stores the alert names - each is looked at itself; Amazon is looked at only when the alert names it or names no store */ val stores: Set<String> = emptySet())
 
+    private fun bare(n: String) = n.replace(Regex("\\([^)]*\\)"), " ")
     fun match(text: String, products: List<Product>): List<Hit> {
         val t = text.take(4000)
         if (t.isBlank() || products.isEmpty()) return emptyList()
@@ -36,15 +43,20 @@ object TrackerMatch {
         if (sure.isNotEmpty()) return sure.map { Hit(it, "its Amazon address / product number", true) }
         if (ids.isNotEmpty()) return emptyList()                  // (it names another Amazon product: not a watched one)
         val amazon = AMAZON.containsMatchIn(t)
-        if (!amazon && OTHER.containsMatchIn(t)) return emptyList()  // (another store's restock)
-        val words = Tokens.fromTitle(t.replace('\n', ' ')).toSet() + Regex("[a-z0-9']+").findAll(t.lowercase()).map { it.value }.toSet()
+        val stores = storesIn(t)
+        if (!amazon && stores.isEmpty() && OTHER.containsMatchIn(t.replace(Regex("(?i)\\b(your |below |under )?target( price| of|\\s+\\$)"), " "))) return emptyList()  // (a store this app cannot buy at)
+        var words = Tokens.fromTitle(t.replace('\n', ' ')).toSet() + Regex("[a-z0-9']+").findAll(t.lowercase()).map { it.value }.toSet()
+        // 1.1.22: since 2027 the play booster box is just "Booster Box" / "Booster Display"; "Display" is a box; "Draft Night" comes with and without "Box"
+        if ("booster" in words && words.none { it in setOf("collector", "set", "draft", "jumpstart", "omega", "bundle", "deck") }) words = words + "play"
+        if ("display" in words || ("draft" in words && "night" in words)) words = words + "box"
+        if ("deck" in words) words = words + "precon"
         val out = ArrayList<Hit>(); val tks = HashMap<String, List<String>>()
         for (p in products) {
             // (the product's identifying words, and what KIND of thing it is - "box" tells a booster box from a single booster)
-            val tk = ((p.tokens.ifEmpty { Tokens.fromTitle(Tcg.query(p.name)) }).map { it.lowercase() } + KIND.findAll(p.name.lowercase()).map { it.value }).distinct()
+            val tk = ((p.tokens.ifEmpty { Tokens.fromTitle(Tcg.query(bare(p.name))) }).map { it.lowercase() } + KIND.findAll(bare(p.name).lowercase()).map { it.value }).distinct()
             val own = tk.filter { it !in COMMON }
             if (tk.size < 2 || own.isEmpty()) continue            // (a name too plain to be told by)
-            if (tk.all { it in words }) { out += Hit(p, "its name", amazon); tks[p.id] = tk }
+            if (tk.all { it in words }) { out += Hit(p, "its name", amazon, stores); tks[p.id] = tk }
         }
         // a longer name that fits wins over a shorter one it contains ("... Collector Booster Box" over "... Collector Booster")
         val best = out.filter { h -> out.none { o -> o !== h && tks[o.product.id]!!.size > tks[h.product.id]!!.size && tks[o.product.id]!!.containsAll(tks[h.product.id]!!) } }
