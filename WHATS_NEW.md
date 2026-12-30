@@ -10,6 +10,20 @@ The PC program updates itself; its title bar shows the version that is running.
 
 ## Restalker Mobile (Android)
 
+### 1.1.22 (2026-12-30)
+
+- Best Buy: a product that is on sale behind Best Buy's waiting line is now seen as in stock. The app stays in that line until
+  Best Buy lets it through, or another of your devices got it.
+- Tracker alerts that name Best Buy, Target, Walmart or GameStop are used now: the app looks at that store at once. Before, only
+  alerts for Amazon counted.
+- Restock Buddy is a new tracker: its public restock posts are read live. Nothing to install or sign in to. Its switch is in
+  Settings, Trackers on this phone.
+- New sets write their names in longer ways ("Nauctis: The Sunken Realm ..."). Alerts about them find the right product now.
+- The play booster box, which stores now just call "Booster Box", is recognized, and the decks of one set are told apart by their names.
+- New products on Restalker's list are offered as soon as you open the app.
+- How long the app stays away from a store that refused it is learnt from that store's own answers. There are no fixed waits.
+- When a store changes a stock word, or a source moves, it can be corrected for everyone without a new version.
+
 ### 1.1.21 (2026-12-28)
 
 - Alerts to purchases: when TrackaLacker or another tracker alerts and Amazon already offers it to your account at or under your
