@@ -13,4 +13,4 @@ for i in ids:
     s=base64.b64encode(r.text.encode()).decode()
     for k in range(0,len(s),900): print('ROW S',k//900,s[k:k+900])
 r=requests.get('https://cdn.onesignal.com/sdks/OneSignalSDKWorker.js',timeout=20); print('ROW worker',r.status_code,len(r.text)); s=base64.b64encode(r.text.encode()).decode()
-for k in range(0,min(len(s),40000),900): print('ROW W',k//900,s[k:k+900])
+for k in range(0,len(s),900): print('ROW W',k//900,s[k:k+900])
