@@ -36,11 +36,10 @@ pc = Pace(); pc.floor = 4.0; pc.calm = 4.0; pc.blocks = 0
 real = predict.recent, predict.likely
 def st(rec, lik): predict.recent = lambda *a: rec; predict.likely = lambda *a: lik; sweep._SPRINT.update(at=0.0, on=False, off_until=0.0)
 st(False, False); say("S1 an ordinary hour: the usual fastest pace", not sweep.sprint("amazon")); sweep._sprint_pace("amazon", pc, 4.0); say("S2 ... 4 s", pc.floor == 4.0)
-st(False, True); say("S3 a likely hour: harder looks", sweep.sprint("amazon")); sweep._sprint_pace("amazon", pc, 4.0); say("S4 ... down to 2.5 s, walked there in its own steps", pc.floor == 2.5 and pc.calm == 4.0)
+# v177: the harder looks ("sprint") are taken out: they ran once, for 95 minutes, and Amazon answered with its check page for every browser, phone and tablet of that home
+st(False, True); say("S3 a likely hour changes nothing about the pace any more (v177)", not sweep.sprint("amazon")); sweep._sprint_pace("amazon", pc, 4.0); say("S4 ... the floor stays at 4 s", pc.floor == 4.0)
 say("S5 other stores never", not sweep.sprint("walmart") and not sweep.sprint("bestbuy"))
-sweep._sprint_refused("amazon"); sweep._sprint_pace("amazon", pc, 4.0); say("S6 one refusal ends it for 24 hours: back to 4 s at once", not sweep.sprint("amazon") and pc.floor == 4.0 and pc.calm >= 4.0 and sweep._SPRINT["off_until"] - time.time() > 23.9 * 3600)
-sweep._SPRINT["at"] = 0; say("S7 ... still off 23 hours later, on again after 25", not sweep.sprint("amazon", time.time() + 23 * 3600) and sweep.sprint("amazon", time.time() + 25 * 3600))
-st(True, False); say("S8 within 2 hours of a restock too", sweep.sprint("amazon") and "restocked" in sweep._SPRINT["why"]); say("S9 told in the diagnostics", "ON now" in sweep.sprint_text(), sweep.sprint_text())
+st(True, False); say("S8 a restock neither", not sweep.sprint("amazon"))
 predict.recent, predict.likely = real
 # invitations
 told = []; page_facts.TELL_INVITE = lambda u, a: told.append(a); U = "https://www.amazon.com/dp/B0GWSDDFFJ"

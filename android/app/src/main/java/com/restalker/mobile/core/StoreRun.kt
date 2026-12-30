@@ -110,7 +110,7 @@ class StoreRun(private val page: Page, private val clock: Clock, private val s: 
      *  (nothing is pressed). */
     fun run(job: Job, stillWanted: () -> Boolean, beforePlace: (Double) -> String?): Result {
         val want = LinkedHashMap<String, Any?>()
-        want["sku"] = Stores.sku(s, job.url); want["tokens"] = emptyList<String>(); want["forbid"] = emptyList<String>(); want["name"] = job.name
+        want["sku"] = Stores.sku(s, job.url); want["tokens"] = emptyList<String>(); want["forbid"] = Tokens.forbidden(job.name); want["name"] = job.name
         if (job.skuAlt.isNotEmpty()) want["skuAlt"] = job.skuAlt.distinct()
         val cap = job.cap
         var cartMine = false; var submitted = false
@@ -166,6 +166,7 @@ class StoreRun(private val page: Page, private val clock: Clock, private val s: 
             // checkout: the cart must show this product (its number AND its name), once, at or under the cap.
             var byRequest = false
             var skipAdd = shadow
+            var line = false                                     // 1.1.22: the store lets everyone in through its waiting line
             if (shadow) want["tokens"] = Regex("[a-z0-9]{3,}").findAll(job.name.lowercase()).map { it.value }.filter { it !in NOISE }.distinct().take(4).toList()
             if (!shadow && info["ok"] != true && !truthy(info["check"]) && s.key == "bestbuy") {
                 val num = (listOfNotNull(want["sku"]?.toString()) + job.skuAlt).firstOrNull { Regex("[0-9]{5,9}").matches(it) }
@@ -180,7 +181,20 @@ class StoreRun(private val page: Page, private val clock: Clock, private val s: 
                         info = ask(mapOf("bb" to "pdp", "want" to want, "ship" to true, "wait" to 10_000), 25)
                     }
                     val r = r0 ?: if (info["ok"] == true || truthy(info["check"])) null else throw Stop("page", "the product page did not load, and Best Buy's add-to-cart request got no answer")
-                    if (r != null) {
+                    if (r != null && LINE.containsMatchIn(r.second)) {
+                        // 1.1.22: "everyone goes through one more step before it can be added": its waiting line stands on the product's page
+                        line = true
+                        step("Best Buy has a waiting line for it - opening the product page to stand in it")
+                        for (i in 0..2) {
+                            if (page.open(job.url, 25_000)) info = ask(mapOf("bb" to "pdp", "want" to want, "ship" to true, "wait" to 10_000), 25)
+                            if (info["ok"] == true || truthy(info["check"])) break
+                            if (coop?.othersInCart() == true) break
+                        }
+                        if (info["ok"] != true && !truthy(info["check"])) {
+                            if (coop?.othersInCart() == true) { skipAdd = true; step("another of your devices is through the line - going to the cart") }
+                            else throw Stop("page", "Best Buy has a waiting line for it and does not open the product page on this device - buy it on your PC or in the Best Buy app")
+                        }
+                    } else if (r != null) {
                     if (r.first !in 200..299) {
                         val msg = Regex("\"message\"\\s*:\\s*\"([^\"]{0,140})").find(r.second)?.groupValues?.get(1) ?: "it answered ${r.first}"
                         throw Stop(if (Regex("unavailable|not sellable|sold out|out of stock", RegexOption.IGNORE_CASE).containsMatchIn(r.second)) "soldout" else "page", "Best Buy did not add it: $msg")
@@ -234,7 +248,7 @@ class StoreRun(private val page: Page, private val clock: Clock, private val s: 
             if (!skipAdd && !byRequest && coop != null && !coop.add()) { skipAdd = true; step("another of your devices has put it in the cart meanwhile - not added again") }
             cartMine = true
             var viaBuyNow = false
-            if (!byRequest && !skipAdd && truthy(info["buyNow"]) && s.key != "target" && !job.skipBuyNow) {            // (Target's Buy now is a pop-up, not a way to the checkout)
+            if (!byRequest && !skipAdd && truthy(info["buyNow"]) && s.key != "target" && !job.skipBuyNow && !line) {            // (Target's Buy now is a pop-up, not a way to the checkout)
                 step("pressing Buy now (straight to the checkout)")
                 val bn = press(mapOf("bb" to "buynow"), 8)
                 check(bn)
@@ -260,13 +274,26 @@ class StoreRun(private val page: Page, private val clock: Clock, private val s: 
                         step("pressing Add to Cart")
                         // 1.1.14 (the owner's phone, 2026-12-03: GameStop's Add to Cart was waited for 90 s, twice): the long wait is for
                         // a store that puts buyers in a QUEUE (Target, Walmart); elsewhere the cart is looked at after 20 s at most
-                        val queue = s.key == "target" || s.key == "walmart"
-                        val a = press(mapOf("bb" to "add", "maxQueueMs" to (if (queue) 60_000 else 0)), if (queue) 90 else 20)
+                        val queue = s.key == "target" || s.key == "walmart" || s.key == "bestbuy"
+                        // (Best Buy's page part says after 15 s whether there is a line: a page that is dead is not waited for longer than that)
+                        var a = press(mapOf("bb" to "add", "maxQueueMs" to (if (s.key == "bestbuy") 15_000 else if (queue) 60_000 else 0)), if (s.key == "bestbuy") 45 else if (queue) 90 else 20)
+                        // 1.1.22 (Best Buy's line lasted over 7 minutes on 2026-12-29; until 1.1.21 the place in it was given up after a minute):
+                        // this device stays in the store's waiting line for as long as the store keeps it open. It leaves it only when the
+                        // product is sold out, another of your devices has it in the cart, or it is not to be bought any more.
+                        val inLine = clock.now()
+                        while (a["ok"] != true && truthy(a["queued"]) && !truthy(a["soldOut"]) && a["check"].asStr().isNullOrBlank()) {
+                            if (!line) { line = true; step("in ${s.name}'s waiting line - staying in it") }
+                            if (!stillWanted()) throw Stop("cancelled", "not set to buy any more")
+                            if (coop?.othersInCart() == true) { step("another of your devices is through the line (${(clock.now() - inLine) / 1000} s) - going to the cart"); skipAdd = true; break }
+                            a = press(mapOf("bb" to "add", "maxQueueMs" to 15_000), 45)
+                        }
+                        if (!skipAdd) {
                         check(a)
                         if (truthy(a["soldOut"]) && coop?.othersInCart() != true) throw Stop("soldout", "sold out while adding to the cart")
                         if (a["ok"] != true && a["lost"] != true && !Regex("did not answer|in time|no confirmation").containsMatchIn(a["error"].asStr() ?: "") && coop == null)
                             throw Stop("page", "Add to Cart: " + (a["error"].asStr() ?: "no confirmation"))
                         if (a["ok"] == true) coop?.added()
+                        } else addPressed = false
                         clock.sleep(500)
                     }
                     step("cart")
@@ -519,12 +546,14 @@ class StoreRun(private val page: Page, private val clock: Clock, private val s: 
     private fun goneTitle(facts: String): Boolean = s.key == "target" && Regex("title \"Product not found\"", RegexOption.IGNORE_CASE).containsMatchIn(facts)
 
     companion object {
+        private val LINE = Regex("CONSTRAINED_ITEM|one more step before it can be added", RegexOption.IGNORE_CASE)          // 1.1.22
         const val BUY_NOW_MS = 7_000L
         const val TAX_SHARE = 0.12
         const val FEES_MAX = 6.0
         const val SHIP_MAX = 20.0
         const val CONFIRM_WAIT_MS = 90_000L
-        private val NOISE = setOf("the", "and", "for", "with", "new", "pack", "black", "white", "size", "count")
+        private val NOISE = setOf("the", "and", "for", "with", "new", "pack", "black", "white", "size", "count",
+            "precon", "preconstructed", "play", "box", "display", "all", "decks")          // (1.1.22: words the stores write another way or not at all)
         private val KEEP_CART = setOf("signin", "check", "unclear", "cancelled")
     }
 }

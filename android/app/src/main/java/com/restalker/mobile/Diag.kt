@@ -53,6 +53,8 @@ object Diag {
         sb.append("The stores' shared cart, newest news (1.1.21): ${com.restalker.mobile.core.CartNews.text()}\n")
         try { sb.append(com.restalker.mobile.web.WatchProfile.text()).append("\n") } catch (e: Exception) { }       // 1.1.9: the light look, look times, turns, close watches, checkout times
         sb.append(try { Trackers.status(ctx) } catch (e: Exception) { "Trackers on this phone: ?" }).append("\n")
+        sb.append(try { BuddyLine.status() } catch (e: Exception) { "Restock Buddy: ?" }).append("\n")
+        sb.append(try { WatchService.instance?.engine?.learnText() ?: "Pauses learnt from the stores' answers: not watching" } catch (e: Exception) { "?" }).append("\n")
         // 1.1.19 (the owner's three Kamigawa alerts could not be found in any report): the alerts of this app that are on the phone right now - their one line each
         sb.append("Alerts showing now (1.1.19): " + (try { (ctx.getSystemService(android.app.NotificationManager::class.java)).activeNotifications.filter { it.id != Notifier.ONGOING_ID }
             .mapNotNull { n -> n.notification?.extras?.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString()?.take(60) }.let { l -> if (l.isEmpty()) "none" else "${l.size}: " + l.joinToString(" | ") } } catch (e: Exception) { "?" }) + "\n")

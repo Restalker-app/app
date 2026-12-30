@@ -501,7 +501,7 @@ class Engine(private val store: Store, private val page: Page, private val alert
                 signCheckAt.remove(c.key)                  // (1.1.18: you had that store open - whether it is signed in is checked now)
                 try { store.writeFile("sign_checks.json", MiniJson.write(HashMap(signCheckAt))) } catch (e: Exception) { }
                 signWanted.add(c.key)
-                if (storeRest.remove(c.key) != null) { storeRestN.remove(c.key); storeAny = 0L; detail("${Stores.byKey(c.key)?.name ?: c.key}: you opened it in the app's browser - its pages are looked at again.") }
+                if (storeRest.remove(c.key) != null) { storeRestN.remove(c.key); restedFrom.remove("${Stores.byKey(c.key)?.name ?: c.key} pages"); storeAny = 0L; detail("${Stores.byKey(c.key)?.name ?: c.key}: you opened it in the app's browser - its pages are looked at again.") }
                 // 1.1.14 (the owner's phone, 2026-12-03 12:34: Walmart's check stopped a checkout, he passed it in the app's browser - and
                 // the app did not go back for the bundle that was still in stock): what a check or a sign-in at this store stopped is
                 // looked at again NOW, and bought when it is still there.
@@ -1411,6 +1411,18 @@ class Engine(private val store: Store, private val page: Page, private val alert
     // (read by the Settings screen and the report while the watcher's own thread writes them: the kind of map that allows it)
     private val storeRest = java.util.concurrent.ConcurrentHashMap<String, Long>()   // store -> none of its pages until then (it showed a check)
     private val storeRestN = HashMap<String, Int>()
+    // 1.1.22: the length of a pause is learnt from the store's own answers (core/Learn.kt)
+    private val learn = Learn(store)
+    private val restedFrom = HashMap<String, Long>()                                  // "<store> pages" -> when the pause that is being tried now began
+    /** The store refused [what]: how long to stay away. When it is the first try after a pause, that pause was too short. */
+    private fun restFor(what: String, start: Long): Long {
+        restedFrom.remove(what)?.let { learn.tried(what, now() - it, false, now()) }
+        restedFrom[what] = now()
+        return learn.rest(what, start, now())
+    }
+    /** The store answered [what] again: the pause before it was long enough. */
+    private fun restWorked(what: String) { restedFrom.remove(what)?.let { learn.tried(what, now() - it, true, now()) } }
+    fun learnText(): String = learn.text(now())
     private val unreadTold = HashMap<String, Long>()
     private val storeNeed = HashMap<String, Long>()               // store -> the last "it needs you" message (a check: once a day; a sign-in / payment: once in 6 hours)
     private val storeIn = HashMap<String, Long>()                 // "<id>|<store>" -> in stock at or under the cap there since
@@ -1619,15 +1631,15 @@ class Engine(private val store: Store, private val page: Page, private val alert
                 val r = res
                 val why = when { r == null -> "no answer"; r.first !in 200..299 -> "the store answered ${r.first}"; else -> "the answer had no product data (${r.second.length} letters, begins: ${r.second.take(60).replace(Regex("\\s+"), " ")})" }
                 lightLast[key] = "${ago(t0)} not read - $why"
-                if (refusedBy != 0) { lightFails.remove(key); lightOff[key] = now() + LIGHT_REFUSED_MS; busyWith = "idle"
-                    detail("${s.name}: it refuses its quick check for this browser right now (it answered $refusedBy) - its pages are looked at as before; the quick check is tried again in ${LIGHT_REFUSED_MS / 60_000} min.")
+                if (refusedBy != 0) { lightFails.remove(key); val lr = restFor("${s.name} quick check", LIGHT_OFF_MS); lightOff[key] = now() + lr; busyWith = "idle"
+                    detail("${s.name}: it refuses its quick check for this browser right now (it answered $refusedBy) - its pages are looked at as before; the quick check is tried again in ${lr / 60_000} min.")
                     return true }
                 val n = (lightFails[key] ?: 0) + 1; lightFails[key] = n
                 if (n >= LIGHT_FAILS) { lightFails.remove(key); lightOff[key] = now() + LIGHT_OFF_MS
                     detail("${s.name}: its quick check could not be read $n times in a row ($why) - its pages are looked at as before; the quick check is tried again in ${LIGHT_OFF_MS / 60_000} min.") }
                 busyWith = "idle"; return true
             }
-            st[1]++; lightFails.remove(key)
+            st[1]++; lightFails.remove(key); restWorked("${s.name} quick check")
             var ins = 0; var named = 0; var gone = 0
             for ((p0, l, id) in rows) {
                 val seen = got[id]; val k = "${p0.id}|$key"
@@ -1760,7 +1772,7 @@ class Engine(private val store: Store, private val page: Page, private val alert
                     stat(key, 6)
                     val made = fresh()
                     val n = (storeRestN[key] ?: 0) + 1; storeRestN[key] = n
-                    val rest = minOf(STORE_REST_MAX_MS, STORE_REST_MS * (1L shl minOf(n - 1, 2)))
+                    val rest = if (made) STORE_REST_MS else restFor("$name pages", STORE_REST_MS)
                     if (!made) storeRest[key] = now() + rest
                     detail("$name: ${look.text} (shown to the watching browser) - " + (if (made) "it carries on with a fresh identity." else "$name's pages rest ${rest / 60_000} min on this device."))
                     busyWith = "idle"; return
@@ -1770,7 +1782,7 @@ class Engine(private val store: Store, private val page: Page, private val alert
                 storeCheckAt[k] = now()
                 if (look.state == "signin") Stores.unsign(store, key)
                 val n = (storeRestN[key] ?: 0) + 1; storeRestN[key] = n
-                val rest = minOf(STORE_REST_MAX_MS, STORE_REST_MS * (1L shl minOf(n - 1, 2)))
+                val rest = restFor("$name pages", STORE_REST_MS)
                 storeRest[key] = now() + rest
                 // You are told only about a store you switched on for buying here (there it stands between you and an order) - and
                 // then once a day: a store that shows its check to every look of this device's browser must not nag you. A store
@@ -1789,9 +1801,9 @@ class Engine(private val store: Store, private val page: Page, private val alert
             "unread" -> { stat(key, 4); detail("${p0.label} at $name: not read - ${look.text}"); busyWith = "idle"; return }
             // 1.1.15: the store's own "this page does not exist" - a reading of its own (not a failed look: no other face is tried
             // for it, no report is sent about it); looked at again every GONE_EVERY_MS
-            "gone" -> { stat(key, 3); storeRestN.remove(key); storeGone(p0, link.store, "its page"); busyWith = "idle"; return }
+            "gone" -> { stat(key, 3); storeRestN.remove(key); restWorked("$name pages"); storeGone(p0, link.store, "its page"); busyWith = "idle"; return }
         }
-        storeRestN.remove(key)
+        storeRestN.remove(key); restWorked("$name pages")
         val st = when (look.state) { "in" -> "in"; "over" -> "over"; "wrong" -> ""; else -> "out" }
         stat(key, when (look.state) { "in" -> 1; "over" -> 2; "wrong" -> 5; else -> 3 })
         store.update(p0.id) { Stores.seen(it, key, st, look.price, now()) }
@@ -2065,7 +2077,7 @@ class Engine(private val store: Store, private val page: Page, private val alert
                         stat(key, 6)
                         storeCheckAt[k] = now()
                         val c = (storeRestN[key] ?: 0) + 1; storeRestN[key] = c
-                        val rest = minOf(STORE_REST_MAX_MS, STORE_REST_MS * (1L shl minOf(c - 1, 2)))
+                        val rest = restFor("$name pages", STORE_REST_MS)
                         storeRest[key] = now() + rest
                         if (now() - (storeNeed[key] ?: 0L) > STORE_CHECK_TELL_MS) { storeNeed[key] = now()
                             alerts.needYouAt("$name wants to check it's you", "${p.label} is in stock there. Tap here: $name's page opens in the app's browser - pass its check yourself (Restalker never answers it). When you close the browser, Restalker buys it at once if it is still there.", p, link.url) }

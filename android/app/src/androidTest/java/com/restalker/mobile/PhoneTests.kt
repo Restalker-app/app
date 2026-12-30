@@ -256,6 +256,51 @@ class PhoneTests {
         assertTrue("$name: you are told (${x.status})", told(x))
     }
 
+    /** 1.1.22: Restock Buddy's public posts - over a live line, over the list while that line is down, and not at all when it is switched off
+     *  or watching ends. Everything comes from a stand-in on this phone. */
+    @Test fun t8h_restock_buddy_live_list_and_switch() {
+        val s = RkApp.store(); val crowd = s.settings().crowd; s.setSettings { it.copy(crowd = false) }
+        val now = java.time.Instant.now()
+        fun post(id: String, text: String) = """{"uri":"at://d/app.bsky.feed.post/$id","record":{"text":"$text","createdAt":"${java.time.Instant.now()}"}}"""
+        val feed = java.util.concurrent.CopyOnWriteArrayList<String>(); val live = java.util.concurrent.LinkedBlockingQueue<String>(); var lineOk = false; var asks = 0; val lines = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val srv = java.net.ServerSocket(0, 20, java.net.InetAddress.getByName("127.0.0.1"))
+        Thread({ while (!srv.isClosed) try { val c = srv.accept(); Thread({ try { c.use { k ->
+            val i = k.getInputStream(); val h = StringBuilder(); while (!h.endsWith("\r\n\r\n")) { val b = i.read(); if (b < 0) return@Thread; h.append(b.toChar()) }
+            val o = k.getOutputStream()
+            if (h.startsWith("GET /live")) {
+                if (!lineOk) { o.write("HTTP/1.1 503 No\r\nContent-Length: 0\r\n\r\n".toByteArray()); o.flush(); return@Thread }
+                val key = Regex("(?im)^sec-websocket-key:\\s*(\\S+)").find(h)!!.groupValues[1]
+                val acc = android.util.Base64.encodeToString(java.security.MessageDigest.getInstance("SHA-1").digest((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").toByteArray()), android.util.Base64.NO_WRAP)
+                o.write("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: $acc\r\n\r\n".toByteArray()); o.flush(); lines.add(h.toString().substringBefore("\r\n"))
+                while (true) { val d = live.take().toByteArray(); o.write(0x81); if (d.size < 126) o.write(d.size) else { o.write(126); o.write(d.size ushr 8); o.write(d.size and 255) }; o.write(d); o.flush() }
+            }
+            asks++; val b = ("{\"feed\":[" + feed.joinToString(",") { "{\"post\":$it}" } + "]}").toByteArray()
+            o.write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${b.size}\r\nConnection: close\r\n\r\n".toByteArray()); o.write(b); o.flush()
+        } } catch (e: Exception) { } }).start() } catch (e: Exception) { } }).start()
+        try {
+            BuddyLine.live = listOf("ws://127.0.0.1:${srv.localPort}/live?x=1"); BuddyLine.list = "http://127.0.0.1:${srv.localPort}/list"; BuddyLine.gapMs = 2_000L; BuddyLine.inTests = true
+            assertTrue("on by itself", BuddyLine.on())
+            start(false, false, Product(id = "bud1", asin = "B0BUDDY001", name = "Final Fantasy Collector Booster Box", cap = 500.0, watch = true, buy = false))
+            Trackers.reset(); feed.add(post("old", "Magic: The Gathering Final Fantasy Collector Booster Box\\nBack in stock at Target, $249.99").replace(Regex("\"createdAt\":\"[^\"]*\""), "\"createdAt\":\"${now.minusSeconds(9_000)}\""))
+            BuddyLine.check()
+            assertTrue("the list is asked while the live line is down", waitFor(20_000) { asks > 0 })
+            Thread.sleep(2_500); assertEquals("what was posted before is no news", 0, BuddyLine.matchedN)
+            feed.add(0, post("n1", "Magic: The Gathering Final Fantasy Collector Booster Box\\nBack in stock at Target, $249.99 (list price)"))
+            assertTrue("a new post in the list is used", waitFor(20_000) { BuddyLine.matchedN == 1 })
+            lineOk = true
+            assertTrue("the live line comes back by itself", waitFor(60_000) { BuddyLine.status().contains("read live") })
+            Trackers.reset()
+            live.add("""{"did":"${com.restalker.mobile.core.Buddy.DID}","time_us":1,"kind":"commit","commit":{"operation":"create","collection":"app.bsky.feed.post","rkey":"n2","record":{"text":"Magic: The Gathering Final Fantasy Collector Booster Box\nBack in stock at Best Buy, $259.99 (list price)","createdAt":"${java.time.Instant.now()}"}}}""")
+            assertTrue("a live post is used at once", waitFor(5_000) { BuddyLine.matchedN == 2 })
+            val h = BuddyLine.heardN; feed.add(0, post("n2", "Magic: The Gathering Final Fantasy Collector Booster Box\\nBack in stock at Best Buy, $259.99 (list price)")); Thread.sleep(3_000); assertEquals("the same post is not used twice", h, BuddyLine.heardN)
+            // the live line is open but silent: it is opened anew by itself, from the place where it stopped, and the list is asked meanwhile
+            BuddyLine.quietMs = 4_000L; val c0 = lines.size; assertTrue("a silent line is opened anew", waitFor(40_000) { lines.size >= c0 + 2 }); assertTrue("... from where it stopped", lines.last().contains("cursor="))
+            BuddyLine.set(false); assertTrue("switched off: closed", waitFor(5_000) { BuddyLine.status().contains(": off") } && !BuddyLine.on())
+            live.add("x"); feed.add(0, post("n3", "Magic: The Gathering Final Fantasy Collector Booster Box\\nBack in stock at Target, $249.99")); val a0 = asks; Thread.sleep(5_000); assertEquals("... and nothing is asked any more", a0, asks); assertEquals(2, BuddyLine.matchedN)
+        } finally { BuddyLine.set(true); BuddyLine.inTests = false; BuddyLine.stop(); BuddyLine.live = com.restalker.mobile.core.Buddy.LIVE; BuddyLine.list = com.restalker.mobile.core.Buddy.LIST; BuddyLine.gapMs = 60_000L; BuddyLine.quietMs = 300_000L
+            srv.close(); Trackers.reset(); s.remove("bud1"); s.setSettings { it.copy(crowd = crowd) } }
+    }
+
     /** 1.1.5: Amazon's checkout says "purchase limit" - kept for the seller of that offer; that seller's offer is then looked at, not bought. */
     /** 1.1.8: an alert of a tracker app the user chose is matched to a watched product (an app that was not chosen is not read); a
      *  notice from Restalker is shown once. */
@@ -278,7 +323,7 @@ class PhoneTests {
         assertEquals("a tracker app (told by its own name): its restock alert is heard", listOf("B0TRACK001"), Trackers.heard(ctx, "com.example.restocktracker", "Example Tracker", words))
         assertEquals("every notification of a tracker app is counted, and what was about a watched product", 2 to 1, Trackers.counts("com.example.restocktracker"))
         assertTrue("the same product is not looked at twice within 20 s", Trackers.heard(ctx, "com.example.restocktracker", "Example Tracker", words).isEmpty())
-        assertTrue("another store's alert is not an Amazon restock", Trackers.heard(ctx, "com.example.restocktracker", "Example Tracker", "IN STOCK at Walmart! Final Fantasy Collector Booster Box in stock", System.currentTimeMillis() + 60_000).isEmpty())
+        assertEquals("1.1.22: another store's alert is about THAT store, not Amazon", listOf("B0TRACK001|walmart"), Trackers.heard(ctx, "com.example.restocktracker", "Example Tracker", "IN STOCK at Walmart! Final Fantasy Collector Booster Box in stock", System.currentTimeMillis() + 60_000))
         assertTrue("it is in Activity", s.log().any { it.contains("Tracker alert (Example Tracker)") })
         assertTrue("the app is listed with its switch on", Trackers.apps().any { it.first == "com.example.restocktracker" && it.third })
         Trackers.choose("com.example.restocktracker", "Example Tracker", false)

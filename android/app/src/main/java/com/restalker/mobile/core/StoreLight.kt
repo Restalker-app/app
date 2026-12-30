@@ -121,7 +121,7 @@ object StoreLight {
             val it = x as? Map<*, *> ?: continue
             val tcin = it["tcin"]?.let { v -> str(v) }?.takeIf { v -> Regex("\\d{5,12}").matches(v) } ?: continue
             val word = (((it["fulfillment"] as? Map<*, *>)?.get("shipping_options") as? Map<*, *>)?.get("availability_status") ?: "").toString().uppercase()
-            val state = when (word) {
+            val state = Central.word("target", word) ?: when (word) {
                 "IN_STOCK", "LIMITED_STOCK", "PRE_ORDER_SELLABLE" -> "in"
                 "OUT_OF_STOCK", "UNAVAILABLE", "NOT_SOLD_ONLINE", "PRE_ORDER_UNSELLABLE", "NOT_AVAILABLE" -> "out"
                 else -> continue                                   // (no online word: the page look stays in charge of it)
@@ -177,9 +177,11 @@ object StoreLight {
         for ((k, r) in out) {
             if (r.state == null && r.purchasable == null && r.price == null) { if (r.noPrice) res[k] = Seen("none", null); continue }
             // in stock = the button says Add to cart (or Pre-order) and the product is not marked "not purchasable"
-            val buy = r.state == "ADD_TO_CART" || r.state == "PRE_ORDER" || r.state == "PREORDER"
+            // 1.1.22 (read on the real store, 2026-12-29: 4 of 4 products that said SEE_DETAILS had a working Pre-Order / Add to Cart button on
+            // their page, behind Best Buy's waiting line; one nobody can buy says COMING_SOON or SOLD_OUT): it is on sale
+            val buy = r.state == "ADD_TO_CART" || r.state == "PRE_ORDER" || r.state == "PREORDER" || r.state == "SEE_DETAILS"
             // (no button word in the answer: not known - the PC then asks a second request; here the page look stays in charge)
-            res[k] = Seen(if (r.state == null) (if (r.purchasable == false) "out" else "none") else if (buy && r.purchasable != false) "in" else "out", r.price)
+            res[k] = Seen(if (r.state == null) (if (r.purchasable == false) "out" else "none") else Central.word("bestbuy", r.state) ?: if (buy && r.purchasable != false) "in" else "out", r.price)
         }
         return res
     }

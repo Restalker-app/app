@@ -112,6 +112,7 @@ class WatchService : Service() {
                 Reporter.retry(this@WatchService)           // 1.1.15: a report that has no receipt yet is sent again (core/ReportBox.kt)
                 try { Trackers.check(this@WatchService) } catch (e: Exception) { }      // 1.1.15: the tracker listening is connected - or asked for again
                 standbyCheck()
+                try { BuddyLine.check() } catch (e: Exception) { }                      // 1.1.22: Restock Buddy's live posts
                 GoListener.check()                          // 2.2: the fast channel with the PC (Who buys: phone / both)
                 Updater.tick(this@WatchService)            // 1.7: the app updates itself (checks every 3 hours)
                 CrowdNet.tick()                             // 2.6: the Restalker crowd (read every 2 minutes while watching)
@@ -161,6 +162,7 @@ class WatchService : Service() {
         try { StandbyAlarm.cancel(this) } catch (e: Exception) { }
         tick.removeCallbacksAndMessages(null)
         GoListener.stop()
+        try { BuddyLine.stop() } catch (e: Exception) { }
         Relay.wsStop()
         engine.send(Engine.Cmd.Quit)
         thread?.interrupt()

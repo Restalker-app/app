@@ -80,6 +80,13 @@ object Central {
         if (h.contains(':')) return null
         return if (h == host || h.endsWith(".$host")) u else null
     }
+    /** 1.1.22: what a stock word of a store means ("words": {"bestbuy": {"SEE_DETAILS": "in"}}): "in" / "out", or null = the built-in reading. */
+    fun word(key: String, w: String?): String? = if (w.isNullOrBlank()) null else cur["words"].asMap()?.get(key).asMap()?.get(w.uppercase()).asStr()?.takeIf { it == "in" || it == "out" }
+    /** 1.1.22: other addresses of Restock Buddy's public posts ("feed": {"live": [...], "list": "..."}): only encrypted ones of Bluesky itself. */
+    private fun bsky(u: String?, scheme: String): String? = u?.takeIf { it.startsWith(scheme) && it.length < 400 && it.none { c -> c <= ' ' || c == '"' || c == '@' || c == '\\' } &&
+        it.removePrefix(scheme).substringBefore('/').substringBefore('?').lowercase().let { h -> h.endsWith(".bsky.network") || h.endsWith(".bsky.app") } }
+    fun feedLive(): List<String> = cur["feed"].asMap()?.get("live").asList().mapNotNull { bsky(it.asStr(), "wss://") }.take(6)
+    fun feedList(): String? = bsky(cur["feed"].asMap()?.get("list").asStr(), "https://")
     private val PKG = Regex("^[a-z][a-z0-9_]*(\\.[a-z0-9_]+){1,8}$")
     /** More tracker apps: (package, name). */
     fun trackerApps(): List<Pair<String, String>> = cur["trackers"].asList().take(60).mapNotNull { x ->

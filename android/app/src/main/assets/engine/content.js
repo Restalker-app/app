@@ -639,7 +639,7 @@ function rkShapeProblem(p,title){
  const box=/\b(box|boxes|display|case)\b|\b(12|24|30|36)\s*(ct\s*)?(collector\s*|play\s*|set\s*|draft\s*)?(booster\s*)?(packs|boosters)\b/;
  const k=String(p.rkShape||'');
  if(['box','play_booster_box','set_booster_box'].includes(k)){if(!box.test(t))return 'the page does not say it is a box ("'+title.slice(0,60)+'")';if(/\b(commander deck|bundle)\b/.test(t))return 'the page shows a bundle / deck, not a box'}
- if(k==='play_booster_box'&&!/play booster/.test(t))return 'the page does not say Play Booster';
+ if(k==='play_booster_box'&&!/play booster/.test(t)&&!(/\bboosters?\b/.test(t)&&!/\b(collect[eo]r|set|draft|jumpstart|omega) boosters?\b|\bomega\b/.test(t)))return 'the page does not say Play Booster';      // (v177 / app 1.1.22: since 2027 it is just called "Booster Box")
  if(k==='set_booster_box'&&!/set booster/.test(t))return 'the page does not say Set Booster';
  if(k==='pack'&&(box.test(t)||/\b(bundle|deck)\b/.test(t)))return 'the page shows a box / bundle, not a single pack';
  if(k==='bundle'&&!/\bbundle\b/.test(t))return 'the page does not say it is a bundle';

@@ -1192,6 +1192,10 @@ class ScreenTests {
         // the trackers: a row for each, on this phone or not - and its name opens it
         sec("about"); compose.waitForIdle()
         for (p in listOf("com.trackalacker.app", "com.pricklyfish.hotstock", "com.discord")) compose.onNodeWithTag("tracker-get-$p").performScrollTo().assertIsDisplayed()
+        // 1.1.22: Restock Buddy's public posts: a row with its own switch, on by itself
+        compose.onNodeWithTag("tracker-open-buddy").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("tracker-buddy").performScrollTo().performClick(); compose.waitForIdle(); compose.waitUntil(5_000) { !BuddyLine.on() }
+        compose.onNodeWithTag("tracker-buddy").performScrollTo().performClick(); compose.waitForIdle(); compose.waitUntil(5_000) { BuddyLine.on() }
         Thread.sleep(300); shot("t68_trackers")
         assertTrue("an installed app opens", com.restalker.mobile.ui.openTracker(ctx, "com.android.settings", true))
         Thread.sleep(2_000); shot("t68_opened"); androidx.test.uiautomator.UiDevice.getInstance(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()).pressBack()

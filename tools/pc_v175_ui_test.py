@@ -52,7 +52,7 @@ with sync_playwright() as pw:
     say("7 Trackers: no Discord server set-up, no bot, no webhook", not any(w in tx.lower() for w in ("webhook", "bot", "set up discord", "developer")), tx[:600])
     say("8 Trackers: a tracker read from its public page says so in green words, a sign-in is optional", "Reading its public page" in tx and "optional" in tx, tx[:500])
     pg.click("text=Discord alerts from other trackers"); pg.wait_for_timeout(300); say("9 how other trackers' Discord alerts get in: two steps, on the phone", "Trackers on this phone" in pg.inner_text("#discordBox") and pg.locator("#discordBox li").count() == 2); shot("trackers_discord.png")
-    say("10 the whole page is short", len(tx) < 1300, len(tx))
+    say("10 the whole page is short", len(tx) < 1400, len(tx))      # (v177: one tracker more - Restock Buddy)
     names = pg.evaluate("[...document.querySelectorAll('.rkt tr td:nth-child(2) .trk-open, .rkt tr td:nth-child(2) .nm')].map(e => e.innerText)")
     say("10b every tracker has its row, on or off (Restockd and Discord too)", all(any(w in n for n in names) for w in ("TrackaLacker (your", "HotStock (your", "Discord (your servers)", "Restockd", "NowInStock")), names)
     pg.click("a.trk-open:has-text('HotStock (your account)')"); pg.wait_for_timeout(600)

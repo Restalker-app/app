@@ -444,7 +444,7 @@ multibuy._note = lambda *a, **k: None; multibuy._cmd = lambda *a, **k: {}; multi
 mlogs = []; multibuy._log = mlogs.append
 def worker(kind, name):
     w_ = multibuy.Worker.__new__(multibuy.Worker)
-    w_.kind, w_.name, w_.signed, w_.si_asked, w_.rest_until, w_.net_refused, w_.buy_rest, w_.busy, w_.net_ok = kind, name, {}, {}, {}, {}, {}, None, {}
+    w_.kind, w_.name, w_.signed, w_.si_asked, w_.rest_until, w_.net_refused, w_.buy_rest, w_.busy, w_.net_ok, w_.rest_sig, w_.shut_at = kind, name, {}, {}, {}, {}, {}, None, {}, {}, {}
     w_._alive = lambda: True; w_._health = lambda: None; w_.state = "ready"; w_.pending = {}; w_.q = type("Q", (), {"put": lambda self, j: None})()
     return w_
 ff = worker("firefox", "Firefox"); tries = []
@@ -452,15 +452,19 @@ def refused(job): tries.append(1); raise Exception("Page.goto: NS_ERROR_NET_RESE
 ff._try = refused
 multibuy._fails.clear()
 ff._buy({"key": "bestbuy_star_trek_bundle", "store": "bestbuy", "detected": 1.0})
-say("11g a browser Best Buy's server refuses at the connection (NS_ERROR_NET_RESET): after 2 tries it leaves Best Buy's checkout alone for 30 minutes (until v163: every try of every restock)",
-    len(tries) == 2 and 1790 < ff.buy_rest.get("bestbuy", 0) - time.time() <= 1800 and any("refused this browser's connection" in x for x in mlogs), (len(tries), mlogs[-1:]))
+say("11g a browser Best Buy's server refuses at the connection, and no other gets in: it goes on asking, with longer and longer breaths (v177: a handful of page visits in three minutes, no fixed half hour)",
+    4 <= len(tries) <= 10 and not ff.buy_rest.get("bestbuy"), (len(tries), mlogs[-1:]))
+ff.net_refused.clear(); tries.clear(); ff.net_ok.clear(); _w0 = dict(multibuy._workers); _c = worker("chrome", "Chrome"); _c.net_ok["bestbuy"] = time.time()
+with multibuy._lock: multibuy._workers.clear(); multibuy._workers.update(firefox=ff, chrome=_c)
+ff._buy({"key": "bestbuy_star_trek_bundle", "store": "bestbuy", "detected": 1.0})
+say("11g2 ... and when another browser IS let in, the refused one steps aside after 2 tries, for the 20 minutes measured on two plain PCs", len(tries) == 2 and 1100 < ff.buy_rest.get("bestbuy", 0) - time.time() <= 1200, (len(tries), ff.buy_rest))
 say("11h ... it still READS Best Buy's data (only its checkouts rest), and its other stores are untouched", ff.rest_until == {} and "target" not in ff.buy_rest)
 with multibuy._lock:
     multibuy._workers.clear(); multibuy._workers["firefox"] = ff; multibuy._workers["chrome"] = worker("chrome", "Chrome")
 n_go = multibuy.go({"key": "bestbuy_other", "store": "bestbuy", "detected": 2.0, "source": "RESTOCK DETECTED"})
 say("11i the next Best Buy restock goes to the browsers Best Buy lets in only", n_go == 1 and "bestbuy_other" in multibuy._workers["chrome"].pending and "bestbuy_other" not in ff.pending, n_go)
 ff.buy_rest["bestbuy"] = time.time() - 1; multibuy._workers["chrome"].pending.clear()
-say("11j after the 30 minutes it is tried again by itself", multibuy.go({"key": "bestbuy_other", "store": "bestbuy", "detected": 3.0, "source": "RESTOCK DETECTED"}) == 2)
+say("11j after that it is tried again by itself", multibuy.go({"key": "bestbuy_other", "store": "bestbuy", "detected": 3.0, "source": "RESTOCK DETECTED"}) == 2)
 ok_w = worker("edge", "Edge"); seq = iter([Exception("ERR_HTTP2_PROTOCOL_ERROR"), {"ok": False, "kind": "soldout", "reason": "sold out"}])
 def mixed(job):
     x = next(seq)

@@ -83,6 +83,15 @@ A price cap below the product's MSRP + 5 % gets a small amber note under it: a s
 
 **Restalker opens in its own window** (PC), and **Close** closes it. If you use it in an ordinary browser tab, that tab stays open: browsers do not let a page close a tab.
 
+**New in app 1.1.22 and PC v177:**
+
+- **Restock Buddy** is a tracker of its own: its public posts are read live. Nothing to install or sign in to; it has a switch with the other trackers.
+- **Best Buy's waiting line**: a product on sale behind it counts as in stock, and your devices stay in the line until one of them is let through.
+- **Tracker alerts for other stores** (Best Buy, Target, Walmart, GameStop) make Restalker look at that store at once.
+- **New products** on Restalker's list are offered as soon as you open Restalker.
+- **Suggest it**: a product that is not on Restalker's list can be suggested for it, in the app and now on the PC too (click the product's name).
+- **No fixed waits**: how long a store is left alone after it refused a look is learnt from that store's own answers.
+
 **New in app 1.1.21 and PC v174 / v175:**
 
 - **Favorites**: tap the heart on a product. The *Favorites* view shows only those.

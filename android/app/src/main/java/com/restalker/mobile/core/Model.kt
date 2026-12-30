@@ -108,7 +108,7 @@ data class Product(
         // 1.1.16 (owner, 2026-12-06: in stock "somewhere, at ridiculous prices" is not a restock): without a cap the page counts
         // the product as a restock only at or under its MSRP; with neither cap nor MSRP never (it is still read: for sale at $X)
         "id" to "rkm-$id", "customProduct" to true, "asin" to asin, "url" to url, "cap" to (if (alertCap > 0) alertCap else NEVER_CAP),
-        "name" to label, "tokens" to tokens, "forbid" to emptyList<String>(),
+        "name" to label, "tokens" to Tokens.forStores(tokens), "forbid" to Tokens.forbidden(label),
     ).also { if (kind in SHAPES) it["rkShape"] = kind; if (limits.isNotEmpty()) it["limitSellers"] = limits }
 
     fun toMap(): Map<String, Any?> = linkedMapOf(
@@ -393,6 +393,21 @@ object Groups {
 
 object Tokens {
     private val STOP = setOf("the", "and", "for", "with", "from", "this", "that", "pack", "packs", "box", "magic", "gathering")
+    /** 1.1.22: words people use for a product that no store writes ("Precon"). */
+    val UNWRITTEN = setOf("precon", "precons", "preconstructed")
+    private val SOFT = UNWRITTEN + setOf("play", "box", "boxes", "display", "all", "decks")
+    /** 1.1.22: the words of a product's name a store's page can be asked for: without the ones stores write another way ("Booster Display" for "Play
+     *  Booster Box", no "Precon", "Set of 4" for "All 4 Decks"). What kind of thing it is, is checked by its own rule (rkShapeProblem / Stores). */
+    fun forStores(t: List<String>): List<String> = t.filter { it.lowercase() !in SOFT }.let { if (it.size >= 2) it else t }
+    /** 1.1.22: the words a page or a cart line may NOT have when it is to be this product (the desktop's list): since the play box is just
+     *  called "Booster Box" and the decks of a set differ in one word, what it must not be tells them apart. */
+    fun forbidden(name: String): List<String> {
+        val t = " " + name.lowercase().replace(Regex("[^a-z0-9]+"), " ") + " "
+        val out = ArrayList<String>()
+        if (" play booster" in t) out += listOf("collector", "collecter", "omega", "jumpstart", "draft")
+        if (" deck" in t && " premium " !in t) { out += "premium"; if (" all " !in t && " bundle " !in t && " set of " !in t) out += "all 4" }
+        return out.filter { it !in t }
+    }
     fun fromTitle(title: String): List<String> =
         title.replace(Regex("\\s+"), " ").trim().lowercase().replace(Regex("[^a-z0-9' -]"), " ").split(Regex("\\s+"))
             .filter { it.length >= 3 && it !in STOP }.take(12)

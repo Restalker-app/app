@@ -210,11 +210,33 @@ object Trackers {
         val hits = TrackerMatch.match(text, store.products().filter { it.watch || it.buy })
         // (1.1.15: every alert is written down - which app, and whether it was about a watched product. Never its words.)
         if (hits.isEmpty()) { unmatchedN++; note("alert from ${TrackerMatch.cleanName(label).take(30)}: about no product you watch", now); return emptyList() }
-        val name = TrackerMatch.cleanName(label)
-        val price = com.restalker.mobile.core.ListLook.priceIn(text)
+        return handOver(hits, TrackerMatch.cleanName(label), pkg, com.restalker.mobile.core.ListLook.priceIn(text), now)
+    }
+
+    /** 1.1.22: a tracker's public post that did not come as a notification (BuddyLine). -> the watched products it was about. */
+    fun post(name: String, text: String, now: Long = System.currentTimeMillis()): List<String> {
+        val hits = TrackerMatch.match(text, RkApp.store().products().filter { it.watch || it.buy })
+        return if (hits.isEmpty()) emptyList() else handOver(hits, name, "post", com.restalker.mobile.core.ListLook.priceIn(text), now)
+    }
+
+    /** What an alert was about is looked at, at once. */
+    private fun handOver(hits: List<TrackerMatch.Hit>, name: String, pkg: String, price: Double?, now: Long): List<String> {
+        val store = RkApp.store()
         val out = ArrayList<String>()
         for (h in hits) {
             val p = h.product
+            // 1.1.22: the alert names another store: that store's own page is looked at, at once (and bought there when it is in stock at or
+            // under your cap and buying is on there) - each store with its own pause between looks
+            for (k in h.stores) {
+                val ok = synchronized(lock) { val l = lastLook[p.asin + "|" + k] ?: 0L; if (now - l >= LOOK_GAP_MS) { lastLook[p.asin + "|" + k] = now; true } else false }
+                if (!ok) continue
+                matchedN++; out += p.asin + "|" + k; synchronized(lock) { perApp.getOrPut(pkg) { IntArray(2) }[1]++ }
+                val sn = com.restalker.mobile.core.Stores.byKey(k)?.name ?: k
+                last = "${java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date(now))} $name: ${p.label} at $sn"
+                note("alert from ${name.take(30)}: ${p.label.take(60)} at $sn" + (price?.let { " at $" + String.format(java.util.Locale.US, "%.2f", it) } ?: "") + " - handed to the watcher", now)
+                try { WatchService.instance?.engine?.send(Engine.Cmd.StoreSeen(p.asin, k, price, name.ifBlank { "A tracker" })) } catch (e: Exception) { }
+            }
+            if (h.stores.isNotEmpty() && !h.amazon) continue
             val due = synchronized(lock) { val l = lastLook[p.asin] ?: 0L; if (now - l >= LOOK_GAP_MS) { lastLook[p.asin] = now; true } else false }
             if (!due) continue
             matchedN++; out += p.asin; synchronized(lock) { perApp.getOrPut(pkg) { IntArray(2) }[1]++ }
@@ -227,7 +249,7 @@ object Trackers {
             // 1.1.19 (owner, 2026-12-14: "I also want that information to be sent back to the pool ... More is better"): also an
             // alert that names no store at all (this phone looks at Amazon for it, so the others may too) - until 1.1.18 only one
             // that said "Amazon". An alert that names only ANOTHER store never gets here (TrackerMatch).
-            run {
+            if (pkg != "post") run {                                   // (1.1.22: a public post is read by every Restalker itself: not sent round)
                 // pooled (1.1.9): your own linked devices hear it at once on the sealed line between them; and - only when you share
                 // with the crowd - the relay hands it on to every Restalker watching the product (the product, the tracker's name
                 // and the price; nothing else of the alert)

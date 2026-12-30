@@ -41,6 +41,15 @@ fun TrackerRows() {
     var adding by remember { mutableStateOf(false) }
     Text("Restock alerts from your tracker apps make this phone look at once. Only tracker apps are read.", fontSize = 13.sp, color = Look.Muted, lineHeight = 18.sp,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp).testTag("trackers"))
+    // 1.1.22: a tracker that posts in public: nothing to install, nothing to allow
+    val buddyOn = remember(tick) { com.restalker.mobile.BuddyLine.on() }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).clickable { try { ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(com.restalker.mobile.core.Buddy.PAGE)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) { } }.testTag("tracker-open-buddy")) {
+            Text("${com.restalker.mobile.core.Buddy.NAME} \u203a", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Look.Navy)
+            Text(if (!buddyOn) "Off" else "Its public posts, live. Heard ${com.restalker.mobile.BuddyLine.heardN} · matched ${com.restalker.mobile.BuddyLine.matchedN}", fontSize = 12.sp, color = Look.Muted, modifier = Modifier.testTag("tracker-n-buddy"))
+        }
+        Switch(buddyOn, { v -> com.restalker.mobile.BuddyLine.set(v) }, Modifier.testTag("tracker-buddy"), colors = Look.sw())
+    }
     if (!allowed) {
         Row(Modifier.fillMaxWidth().clickable { try { ctx.startActivity(Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) { } }
             .padding(horizontal = 16.dp, vertical = 14.dp).heightIn(min = 24.dp).testTag("trackers-allow"), verticalAlignment = Alignment.CenterVertically) {
