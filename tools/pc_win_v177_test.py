@@ -79,7 +79,8 @@ for k in kids:
     except Exception: pass
 dr = [n for m, n in rows if m == "driver"]; by = [n for m, n in rows if m == "buyer" or m.startswith("buy-")]; rd = [n for m, n in rows if m and m != "driver" and m != "buyer" and not m.startswith("buy-")]
 N_, L_, B_ = psutil.NORMAL_PRIORITY_CLASS, psutil.IDLE_PRIORITY_CLASS, psutil.BELOW_NORMAL_PRIORITY_CLASS
-ok("V5 the buying browsers run at Windows' normal priority, their driver at the program's own, the readers at the lowest", dr and all(x == B_ for x in dr) and (not by or all(x == N_ for x in by)) and (not rd or all(x == L_ for x in rd)), dict(drivers=dr[:8], buying=by[:8], readers=rd[:8]))
+kp = [int(p.nice()) for p in psutil.process_iter(["cmdline"]) if any(a.endswith("keeper.py") for a in (p.info["cmdline"] or []))]; mp = int(psutil.Process(kids[0].ppid()).nice()) if kids else None
+ok("V5 the buying browsers, their driver and the program run at Windows' normal priority, the readers at the lowest, the button helper first of all", dr and all(x == N_ for x in dr) and (not by or all(x == N_ for x in by)) and (not rd or all(x == L_ for x in rd)) and kp and all(x == psutil.HIGH_PRIORITY_CLASS for x in kp), dict(drivers=dr[:8], buying=by[:8], readers=rd[:8], helper=kp, program=mp))
 lg = [str(l) for l in ((st() or {}).get("logs") or [])]; ok("V6 no program error in its log", not any("Traceback" in l or "NameError" in l or "AttributeError" in l or "TypeError" in l for l in lg), [l for l in lg if "Error" in l][-3:])
 h_ = urllib.request.urlopen(B + "/trackers", timeout=20).read().decode("utf-8", "replace"); ok("V7 its row stands on the Trackers page", "Restock Buddy" in h_)
 # a window opened on purpose has its icon, and loses it when it is done

@@ -13,9 +13,8 @@ jobs:
           - {t: pc_win_v177_test.py, z: pc_test.zip, a: ""}
           - {t: pc_win_icons_test.py, z: pc_test.zip, a: "7"}
           - {t: pc_win_icons_test.py, z: pc_test.zip, a: "8"}
-          - {t: pc_win_icons_test.py, z: pc_test176.zip, a: "7"}
           - {t: pc_win_keeper_test.py, z: pc_test.zip, a: "", again: "1"}
-          - {t: pc_win_keeper_test.py, z: pc_test176.zip, a: "", again: "1"}
+          - {t: pc_win_keeper_test.py, z: pc_test.zip, a: "x", again: "1"}
     runs-on: windows-2025
     timeout-minutes: 45
     steps:

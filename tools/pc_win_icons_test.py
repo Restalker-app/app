@@ -56,7 +56,8 @@ for i in range(N):
         for x in BAD(bar()): left.setdefault(x, []).append(round(time.time() - t0))
         if not told and any(len(v) >= 8 for v in left.values()): told = True; print("   an icon stays:", left, flush=True); tell(); shot(f"r{i}")
         time.sleep(1)
-    now = BAD(bar()); ok = not now and not told; good += ok
+    box = [w32.title(h) for h, p_, o_ in w32.windows() if w32.cls(h) == "#32770" and w32.ours(p_)]; eng = ((call(B + "/api/buyer", t=20) or call(B + "/api/status") or {}).get("engine") or {}); log_ = [l.strip()[25:200] for l in open("debug.log", encoding="utf-8", errors="replace") if "[browsers]" in l or "could not start for buying" in l or "is ready to buy" in l][-7:]
+    now = BAD(bar()); ok = not now and not told and not box; print("   boxes", box, "| its log:", *log_, sep="\n      ", flush=True); good += ok
     print("PASS" if ok else "FAIL", "round", i, "version", s and s.get("version"), "| now", now, "| seen", {k: (len(v), v[:3], v[-1]) for k, v in left.items()}, flush=True)
     if not ok:
         try: print("   program:", [str(l)[:200] for l in ((st() or {}).get("logs") or []) if "taskbar" in str(l)][-4:], [l.strip()[:200] for l in open("debug.log", encoding="utf-8", errors="replace") if "[taskbar]" in l][-5:], flush=True)
