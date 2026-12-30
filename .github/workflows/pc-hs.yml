@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        cmd: ["hs_copy.py"]
+        cmd: ["hs_bl.py"]
     runs-on: windows-2025
     timeout-minutes: 110
     steps:
