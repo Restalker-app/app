@@ -279,26 +279,39 @@ class PhoneTests {
         } } catch (e: Exception) { } }).start() } catch (e: Exception) { } }).start()
         try {
             BuddyLine.live = listOf("ws://127.0.0.1:${srv.localPort}/live?x=1"); BuddyLine.list = "http://127.0.0.1:${srv.localPort}/list"; BuddyLine.gapMs = 2_000L; BuddyLine.inTests = true
+            BuddyLine.ask = { u -> java.net.Socket("127.0.0.1", srv.localPort).use { k -> k.soTimeout = 10_000; k.getOutputStream().apply { write("GET ${u.substringAfter("127.0.0.1").substringAfter("/", "list").let { "/" + it }} HTTP/1.1\r\nHost: x\r\n\r\n".toByteArray()); flush() }; k.getInputStream().readBytes().toString(Charsets.UTF_8).substringAfter("\r\n\r\n") } }
             assertTrue("on by itself", BuddyLine.on())
             start(false, false, Product(id = "bud1", asin = "B0BUDDY001", name = "Final Fantasy Collector Booster Box", cap = 500.0, watch = true, buy = false))
             Trackers.reset(); feed.add(post("old", "Magic: The Gathering Final Fantasy Collector Booster Box\\nBack in stock at Target, $249.99").replace(Regex("\"createdAt\":\"[^\"]*\""), "\"createdAt\":\"${now.minusSeconds(9_000)}\""))
             BuddyLine.check()
-            assertTrue("the list is asked while the live line is down", waitFor(20_000) { asks > 0 })
+            waitFor(20_000) { asks > 0 }.let { assertTrue("the list is asked while the live line is down - " + " - " + BuddyLine.status() + "; list asked $asks", it) }
             Thread.sleep(2_500); assertEquals("what was posted before is no news", 0, BuddyLine.matchedN)
             feed.add(0, post("n1", "Magic: The Gathering Final Fantasy Collector Booster Box\\nBack in stock at Target, $249.99 (list price)"))
-            assertTrue("a new post in the list is used", waitFor(20_000) { BuddyLine.matchedN == 1 })
+            waitFor(20_000) { BuddyLine.matchedN == 1 }.let { assertTrue("a new post in the list is used - " + " - " + BuddyLine.status() + "; list asked $asks", it) }
             lineOk = true
-            assertTrue("the live line comes back by itself", waitFor(60_000) { BuddyLine.status().contains("read live") })
+            waitFor(60_000) { BuddyLine.status().contains("read live") }.let { assertTrue("the live line comes back by itself" + " - " + BuddyLine.status() + "; list asked $asks", it) }
             Trackers.reset()
             live.add("""{"did":"${com.restalker.mobile.core.Buddy.DID}","time_us":1,"kind":"commit","commit":{"operation":"create","collection":"app.bsky.feed.post","rkey":"n2","record":{"text":"Magic: The Gathering Final Fantasy Collector Booster Box\nBack in stock at Best Buy, $259.99 (list price)","createdAt":"${java.time.Instant.now()}"}}}""")
-            assertTrue("a live post is used at once", waitFor(5_000) { BuddyLine.matchedN == 2 })
+            waitFor(5_000) { BuddyLine.matchedN == 2 }.let { assertTrue("a live post is used at once" + " - " + BuddyLine.status() + "; list asked $asks", it) }
             val h = BuddyLine.heardN; feed.add(0, post("n2", "Magic: The Gathering Final Fantasy Collector Booster Box\\nBack in stock at Best Buy, $259.99 (list price)")); Thread.sleep(3_000); assertEquals("the same post is not used twice", h, BuddyLine.heardN)
             // the live line is open but silent: it is opened anew by itself, from the place where it stopped, and the list is asked meanwhile
-            BuddyLine.quietMs = 4_000L; val c0 = lines.size; assertTrue("a silent line is opened anew", waitFor(40_000) { lines.size >= c0 + 2 }); assertTrue("... from where it stopped", lines.last().contains("cursor="))
+            BuddyLine.quietMs = 4_000L; val c0 = lines.size; waitFor(40_000) { lines.size >= c0 + 2 }.let { assertTrue("a silent line is opened anew" + " - " + BuddyLine.status() + "; list asked $asks", it) }; assertTrue("... from where it stopped", lines.last().contains("cursor="))
             BuddyLine.set(false); assertTrue("switched off: closed", waitFor(5_000) { BuddyLine.status().contains(": off") } && !BuddyLine.on())
             live.add("x"); feed.add(0, post("n3", "Magic: The Gathering Final Fantasy Collector Booster Box\\nBack in stock at Target, $249.99")); val a0 = asks; Thread.sleep(5_000); assertEquals("... and nothing is asked any more", a0, asks); assertEquals(2, BuddyLine.matchedN)
-        } finally { BuddyLine.set(true); BuddyLine.inTests = false; BuddyLine.stop(); BuddyLine.live = com.restalker.mobile.core.Buddy.LIVE; BuddyLine.list = com.restalker.mobile.core.Buddy.LIST; BuddyLine.gapMs = 60_000L; BuddyLine.quietMs = 300_000L
+        } finally { BuddyLine.set(true); BuddyLine.inTests = false; BuddyLine.stop(); BuddyLine.ask = { BuddyLine.get(it) }; BuddyLine.live = com.restalker.mobile.core.Buddy.LIVE; BuddyLine.list = com.restalker.mobile.core.Buddy.LIST; BuddyLine.gapMs = 60_000L; BuddyLine.quietMs = 300_000L
             srv.close(); Trackers.reset(); s.remove("bud1"); s.setSettings { it.copy(crowd = crowd) } }
+    }
+
+    /** 1.1.22: the same on the real network, from a real phone: its posts are reached by the app's own way (skipped when the test machine has none). */
+    @Test fun t8i_restock_buddy_on_the_real_network() {
+        val s = RkApp.store(); val net = try { java.net.URL("https://api.bsky.app/").openConnection().let { it.connectTimeout = 8_000; it.connect(); true } } catch (e: Exception) { false }
+        org.junit.Assume.assumeTrue("no network", net)
+        try {
+            start(false, false, Product(id = "bud2", asin = "B0BUDDY002", name = "Some Box", cap = 500.0, watch = true, buy = false))
+            assertTrue("the list, read by the phone itself", com.restalker.mobile.core.Buddy.list(BuddyLine.get(BuddyLine.list)).isNotEmpty())
+            BuddyLine.inTests = true; BuddyLine.check()
+            waitFor(45_000) { BuddyLine.status().contains("read live") }.let { assertTrue("the live line - " + " - " + BuddyLine.status(), it) }; println("t8i: " + BuddyLine.status())
+        } finally { BuddyLine.inTests = false; BuddyLine.stop(); s.remove("bud2") }
     }
 
     /** 1.1.5: Amazon's checkout says "purchase limit" - kept for the seller of that offer; that seller's offer is then looked at, not bought. */
