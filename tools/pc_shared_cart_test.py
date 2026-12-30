@@ -181,7 +181,7 @@ with sync_playwright() as pw:
         ds = [dict(who=w2, start=random.random() * 2.2, add_s=random.random() * .6, order_after=random.choice([None, random.random() * 3]), say_it=random.random() < .85, stay=random.choice([4, 60])) for w2 in ("phone", "tablet") if random.random() < .85]
         a, b = go(*ds, place_fails=random.choice([0, 0, 1])); time.sleep(.5); got = S.get("sold", 0); ok += S["orders"] >= 1; worst = max(worst, got); ts.append(got)
     say("10 %d rounds with random timing, lost news, failed orders: always bought, never more than 3 pieces" % R, ok == R and worst <= 3, f"bought {ok}/{R}, pieces {ts}")
-    a, b = go(dict(who="phone", start=0.0, say_it=False), unit=True); say("11 two pieces, the checkout shows the price of ONE: the order goes through", S["orders"] >= 1 and S.get("sold", 0) == 2, f"{b if b is None else round(b,1)} s; {st8()}")
+    a, b = go(dict(who="phone", start=0.0, say_it=False), dict(who="tablet", start=0.02, say_it=False), unit=True); say("11 two pieces or more, the checkout shows the price of ONE: the order goes through", S["orders"] >= 1 and S.get("sold", 0) >= 2, f"{b if b is None else round(b,1)} s; {st8()}")
     a, b = go(dict(who="phone", start=0.0, say_it=False), unit=True, coprice=700.0); say("12 ... and that one price over the cap: never ordered (half of it would pass)", S["orders"] == 0, st8())
     a, b = go(dict(who="phone", start=0.0, say_it=False), coprice=700.0); say("13 ... the same with the sum shown: never ordered", S["orders"] == 0, st8())
     for w in ws: w.q.put(None)

@@ -73,13 +73,14 @@ old = lambda vn, **k: dict({"d": "p-old", "r": "phone", "vn": vn}, **k)
 say("O1 an old app's 'Buy off' in the 3 minutes after a restock is not taken for your choice", pl._checkout_off(old("1.1.20"), a, now) and not pl._checkout_off(old("1.1.21"), a, now) and not pl._checkout_off(old("1.1.20"), a, now + 400) and not pl._checkout_off({"d": "x", "r": "desktop"}, a, now))
 s = pl.load(); s["wb"]["p-old"] = [0, 5, "x"]; pl.merge(s, old("1.1.20", at=now, amz=True, bm="both", items=[]), now); say("O2 an old app keeps no list: what it says of itself counts", "p-old" not in s["wb"])
 # "sold out" at Amazon's checkout while the page shows it for sale
-w = multibuy.Worker.__new__(multibuy.Worker); n = 0
+multibuy.KEEP_TRYING = 6.0      # (v177: a restock is tried for as long as it is fresh - 3 minutes, here 6 s - not 10 times and then never again; no browser locks itself out)
+w = multibuy.Worker.__new__(multibuy.Worker); n = 0; t0_ = time.time()
 for t in w._attempts(3):
     n += 1; w._again = n <= 12
-say("A1 'sold out' at the checkout is no failed try: pressed again at once", n == 15, n); n = 0
+say("A1 'sold out' at the checkout is no failed try: pressed again at once, and other faults with a breath in between, while it is fresh", 15 <= n <= 60 and time.time() - t0_ < 75, (n, round(time.time() - t0_, 1))); n = 0; t0_ = time.time()
 for t in w._attempts(3):
     n += 1; w._again = True
-say("A2 ... never without end", n == 3 + multibuy.Worker.AGAIN_MAX or n == 60 + 3, n)
+say("A2 ... never without end", 60 <= n < 200 and time.time() - t0_ < 75, (n, round(time.time() - t0_, 1)))
 # which words mean "sold out": the real driver of one browser, its checkout answering with each of them
 class J(dict): pass
 def tries(reason, kind="soldout"):
