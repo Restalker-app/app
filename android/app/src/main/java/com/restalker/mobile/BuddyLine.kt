@@ -20,6 +20,7 @@ object BuddyLine {
     /** Tests: other addresses. */ @Volatile var live: List<String> = Buddy.LIVE
     @Volatile var list: String = Buddy.LIST
     @Volatile var gapMs = 60_000L
+    /** Tests: how the list is asked for (Android lets an app read no plain address, so the stand-in on the phone itself is read another way). */ @Volatile var ask: (String) -> String = { get(it) }
     @Volatile var quietMs = 300_000L
     /** (a test build reads nothing from outside unless a test asks for it) */ @Volatile var inTests = false
 
@@ -65,12 +66,12 @@ object BuddyLine {
             if (thread !== me) return
             if (again || System.currentTimeMillis() - t0 > 60_000L) wait = 2_000L
             k++
-            if (System.currentTimeMillis() - asked >= gapMs) { asked = System.currentTimeMillis(); try { val l = Buddy.list(get(Central.feedList() ?: list)); if (l.isNotEmpty()) heardAt = asked; l.forEach { take(it) } } catch (e: Exception) { } }
+            if (System.currentTimeMillis() - asked >= gapMs) { asked = System.currentTimeMillis(); try { val l = Buddy.list(ask(Central.feedList() ?: list)); if (l.isNotEmpty()) heardAt = asked; l.forEach { take(it) } } catch (e: Exception) { error = ("the list: " + (e.message ?: e.javaClass.simpleName)).take(80) } }
             try { Thread.sleep(minOf(wait, gapMs)) } catch (e: InterruptedException) { return }
             wait = minOf(300_000L, wait * 2)
         }
     }
-    private fun get(url: String): String {
+    fun get(url: String): String {
         val c = java.net.URL(url).openConnection() as java.net.HttpURLConnection
         c.connectTimeout = 10_000; c.readTimeout = 10_000; c.setRequestProperty("User-Agent", "RestalkerMobile")
         try { return c.inputStream.use { i -> val b = java.io.ByteArrayOutputStream(); val x = ByteArray(8192); while (b.size() < 400_000) { val n = i.read(x); if (n < 0) break; b.write(x, 0, n) }; b.toString("UTF-8") } } finally { c.disconnect() }
