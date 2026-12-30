@@ -59,7 +59,7 @@ open(os.path.join(F, "start_app.bat"), "w", newline="").write(OLD)
 subprocess.Popen(["cmd", "/c", "start_app.bat"], cwd=F, creationflags=0x00000010)
 s = new_boot(None)
 print("started with an old start file:", bool(s), s and s.get("version"), "windows", windows(), flush=True)
-for i in range(10):
+for i in range(int(os.environ.get("RK_ROUNDS", 10))):
     frozen = i % 2 == 1; stop = i % 4 < 2
     h = helper(); s = call(B + "/api/status") or {}; old, w0 = main_pid(), windows(); born0 = keeper_born(old)
     if not h or not old:
@@ -74,6 +74,12 @@ for i in range(10):
     time.sleep(3); w1 = windows()
     ok = bool(r and s2 and keeper_born(old) != born0 and not set(w0) & set(w1) and len(w1) <= 1)
     res.append(("again", i, frozen, ok, f"{took:.0f} s, windows before {w0} after {w1}")); print("PASS" if ok else "FAIL", res[-1], flush=True)
+    if not ok:
+        print("   why: button", str(r)[:120], "| new copy", bool(s2), "| old", old, born0, "now", keeper_born(old), "| state", str(h("state"))[:200], flush=True)
+        for fn_, n_ in (("restalker_restart.log", 25), ("debug.log", 45)):
+            try: print("   --- " + fn_, *[x.rstrip()[:230] for x in open(os.path.join(F, fn_), encoding="utf-8", errors="replace")][-n_:], sep="\n     ", flush=True)
+            except Exception as e: print("   no", fn_, e)
+if os.environ.get("RK_ONLY_AGAIN"): print("KEEPER SUMMARY", sum(1 for r in res if r[3]), "of", len(res)); os._exit(0)
 b = open(os.path.join(F, "start_app.bat"), "rb").read()
 res.append(("file", 0, False, b"start /min" in b.replace(b'"Restalker" ', b"") and os.path.exists(os.path.join(F, "start_app_old.bat")), "the old start file was replaced by the current one"))
 print("PASS" if res[-1][3] else "FAIL", res[-1], flush=True)

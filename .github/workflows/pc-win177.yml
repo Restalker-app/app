@@ -9,7 +9,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        t: ["pc_win_v177_test.py"]
+        include:
+          - {t: pc_win_v177_test.py, z: pc_test.zip, a: ""}
+          - {t: pc_win_icons_test.py, z: pc_test.zip, a: "7"}
+          - {t: pc_win_icons_test.py, z: pc_test.zip, a: "8"}
+          - {t: pc_win_icons_test.py, z: pc_test176.zip, a: "7"}
+          - {t: pc_win_keeper_test.py, z: pc_test.zip, a: "", again: "1"}
+          - {t: pc_win_keeper_test.py, z: pc_test176.zip, a: "", again: "1"}
     runs-on: windows-2025
     timeout-minutes: 45
     steps:
@@ -20,6 +26,8 @@ jobs:
           py -m playwright install chromium firefox
           echo 127.0.0.1 restalker-relay.restalker.workers.dev >> %SystemRoot%\System32\drivers\etc\hosts
           echo 127.0.0.1 ntfy.sh >> %SystemRoot%\System32\drivers\etc\hosts
-          py -u tools\${{ matrix.t }} "%RUNNER_TEMP%\rk" releases\pc_test.zip
+          set PYTHONIOENCODING=utf-8
+          set RK_ONLY_AGAIN=${{ matrix.again }}
+          py -u tools\${{ matrix.t }} "%RUNNER_TEMP%\rk" releases\${{ matrix.z }} ${{ matrix.a }}
           echo test ended with %ERRORLEVEL%
           exit /b 0
