@@ -10,10 +10,11 @@ def one(port, mark, go, out, rounds):
         with sync_playwright() as pw:
             ctx = pw.chromium.connect_over_cdp(f"http://127.0.0.1:{port}", timeout=60000).contexts[0]; pg = ctx.new_page(); pg.goto("https://www.amazon.com/robots.txt")
             for r in range(rounds):
-                go.wait(); t = time.time()
+                go.wait(120); t = time.time()
                 try: pg.goto(U, wait_until="commit", timeout=40000); pg.wait_for_function(JS, timeout=40000, polling=50); b = time.time() - t; pg.wait_for_function("() => document.readyState !== 'loading'", timeout=40000, polling=50); out.append((b, time.time() - t))
                 except Exception as e: out.append((None, None))
-                pg.goto("https://www.amazon.com/robots.txt"); go.wait()
+                pg.goto("https://www.amazon.com/robots.txt"); go.wait(120)
+    except Exception as e: print('NOTE', port, str(e)[:150], flush=True); go.abort()
     finally: p.kill()
 port = 9800
 for name, mod in (("v176", cpu_old), ("new", cpu_new), ("v176", cpu_old), ("new", cpu_new)):
@@ -26,5 +27,5 @@ for name, mod in (("v176", cpu_old), ("new", cpu_new), ("v176", cpu_old), ("new"
     for c in me.children(recursive=True):
         try: L.setdefault("busy" if c.pid in {b.pid for b in B} else "reader" if c.pid == r.pid or c.ppid() == r.pid else "buying" if "chrome" in c.name() else c.name(), []).append(str(c.nice()).split(".")[-1])
         except Exception: pass
-    [t.join(300) for t in th]; stop[0] = True; k.join(); [b.kill() for b in B]; r.kill(); ok = [x for x in out if x[0]]
+    [t.join(400) for t in th]; stop[0] = True; k.join(); [b.kill() for b in B]; r.kill(); ok = [x for x in out if x[0]]
     print("ROW", name, "buy box", round(st.median(x[0] for x in ok), 2) if ok else None, "s | page read", round(st.median(x[1] for x in ok), 2) if ok else None, "| slowest", round(max(x[1] for x in ok), 1) if ok else None, "| ok", len(ok), "of", len(out), "| priorities", {a: sorted(set(b)) for a, b in L.items()}, flush=True)

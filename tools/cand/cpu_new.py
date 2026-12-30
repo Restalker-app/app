@@ -114,10 +114,13 @@ def buying_pids(kids):
     par, own = {}, set()
     for k in kids:
         try:
-            if k.pid not in _MARK:
-                _MARK[k.pid] = next((a.split("=", 1)[1] for a in k.cmdline() if a.startswith("--rk-store=")), "")
+            ct = k.create_time()                          # (a process number is used again: the start time tells)
+            if _MARK.get(k.pid, (0, ""))[0] != ct:
+                cl = k.cmdline()
+                _MARK[k.pid] = (ct, next((a.split("=", 1)[1] for a in cl if a.startswith("--rk-store=")), "") or next(
+                    ("buy-ff" for a in cl if "buyer_profile_" in a), ""))           # (Firefox and Camoufox carry no mark: told by their folder)
             par[k.pid] = k.ppid()
-            if _MARK[k.pid] == "buyer" or _MARK[k.pid].startswith("buy-"):
+            if _MARK[k.pid][1] == "buyer" or _MARK[k.pid][1].startswith("buy-"):
                 own.add(k.pid)
         except Exception:
             _MARK.pop(k.pid, None)
