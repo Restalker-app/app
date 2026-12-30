@@ -2,9 +2,9 @@
 
 Every version that was released to everyone, newest first, and what changed in it. (Test versions that only the owner's devices ran are not listed on their own: their changes are under the version that first brought them to everyone.)
 
-## Restalker for Windows (PC) - v176
+## Restalker for Windows (PC) - v177
 
-v176: Restalker has its own taskbar icon with the logo. Pin it (right click, Pin to taskbar): pressing it opens Restalker's window, and starts Restalker when it is off. The program's working browsers and its black window no longer show icons in the taskbar, so nothing there flashes red; a window you open yourself, such as a sign-in or a checkout you asked to see, has its icon while it is open, and so has the black window after a problem. A Restalker tab left open in your browser no longer takes over from the window; it offers Show the window or Use this tab instead.
+v177: Best Buy products on sale behind its waiting line are seen as in stock now, and every buying browser stays in that line until it is let through. Best Buy pages are no longer opened needlessly, which used to get the browsers shut out just before a purchase. Products that sell out within seconds are looked at far more often, with the same number of looks in all. How long a browser stays away from a store that refused it, and what a new stock word means, is learnt from the store's own answers; there are no fixed waits. After Place order an unclear answer is always looked up in your orders before anything else is tried. New tracker: Restock Buddy, its public posts are read live, nothing to set up. When a tracker reports one of your products at a store you have no link for, the link is looked for at once (a link you removed stays away). Stores' longer names for new sets find the right product. New products on Restalker's list are offered within seconds of opening the window. HotStock signs up behind a tracker blocker too. A product that is not on Restalker's list can be suggested for it from its window. The buying browsers run at normal speed again, except while you play a game. Start again and Close answer at once, also while the program is busy. On a new PC a working browser no longer waits behind a hidden message box.
 
 The PC program updates itself; its title bar shows the version that is running.
 
