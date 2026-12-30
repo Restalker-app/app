@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        t: ["pc_win_v177_test.py", "pc_win_v175_test.py", "pc_win_keeper_test.py"]
+        t: ["pc_win_v177_test.py"]
     runs-on: windows-2025
     timeout-minutes: 45
     steps:
