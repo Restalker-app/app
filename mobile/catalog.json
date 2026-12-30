@@ -1,6 +1,6 @@
 {
 "v": 1,
-"made": "2026-11-18",
+"made": "2026-12-29",
 "kinds": [
 [
 "gift_bundle",
@@ -778,6 +778,104 @@
 "gy": "2027",
 "gs": "Nauctis",
 "sx": []
+},
+{
+"a": "B0HNRHY3PP",
+"n": "Nauctis Collector Booster",
+"k": "pack",
+"gy": "2027",
+"gs": "Nauctis",
+"sx": [],
+"ms": 26.99
+},
+{
+"a": "B0HNRHT397",
+"n": "Nauctis Sunken Realm Bundle",
+"k": "bundle",
+"gy": "2027",
+"gs": "Nauctis",
+"sx": [
+{
+"s": "GameStop",
+"u": "https://www.gamestop.com/toys-games/trading-cards/products/magic-the-gathering-nauctis-the-sunken-realm-bundle/454637.html"
+}
+],
+"ms": 57.99
+},
+{
+"a": "B0HNRWLLSX",
+"n": "Nauctis Blood in the Water Precon Commander Deck",
+"k": "other",
+"gy": "2027",
+"gs": "Nauctis",
+"sx": [],
+"ms": 49.99
+},
+{
+"a": "B0HNV3M7YV",
+"n": "Nauctis Commander Deck Bundle (All 4 Decks)",
+"k": "bundle",
+"gy": "2027",
+"gs": "Nauctis",
+"sx": []
+},
+{
+"a": "B0HNTSD5DQ",
+"n": "Nauctis Premium Commander Deck Bundle (All 4 Decks)",
+"k": "bundle",
+"gy": "2027",
+"gs": "Nauctis",
+"sx": []
+},
+{
+"a": "B0HNTPPHD7",
+"n": "Nauctis Play Booster Box",
+"k": "other",
+"gy": "2027",
+"gs": "Nauctis",
+"sx": [
+{
+"s": "GameStop",
+"u": "https://www.gamestop.com/toys-games/trading-cards/products/magic-the-gathering-nauctis-the-sunken-realm-play-booster-box/454606.html"
+}
+],
+"ms": 164.7
+},
+{
+"a": "B0HNR3ZXMR",
+"n": "Nauctis Draft Night Box",
+"k": "bundle",
+"gy": "2027",
+"gs": "Nauctis",
+"sx": [],
+"ms": 89.99
+},
+{
+"a": "B0HNRGNYK5",
+"n": "Nauctis Merfolk Regiment Precon Commander Deck",
+"k": "other",
+"gy": "2027",
+"gs": "Nauctis",
+"sx": [],
+"ms": 49.99
+},
+{
+"a": "B0HNR4L1NY",
+"n": "Nauctis Seal the Deal Precon Commander Deck",
+"k": "other",
+"gy": "2027",
+"gs": "Nauctis",
+"sx": [],
+"ms": 49.99
+},
+{
+"a": "B0HNRT8VVZ",
+"n": "Nauctis Terrors of the Abyss Precon Commander Deck",
+"k": "other",
+"gy": "2027",
+"gs": "Nauctis",
+"sx": [],
+"ms": 49.99
 }
 ]
 }
