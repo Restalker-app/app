@@ -20,6 +20,7 @@ object BuddyLine {
     /** Tests: other addresses. */ @Volatile var live: List<String> = Buddy.LIVE
     @Volatile var list: String = Buddy.LIST
     @Volatile var gapMs = 60_000L
+    @Volatile var quietMs = 300_000L
     /** (a test build reads nothing from outside unless a test asks for it) */ @Volatile var inTests = false
 
     fun on(): Boolean = !Central.off("restockbuddy") && try { RkApp.store().readFile(OFF_FILE)?.trim() != "1" } catch (e: Exception) { true }
@@ -45,21 +46,24 @@ object BuddyLine {
     private fun loop() {
         val me = Thread.currentThread(); var k = 0; var wait = 2_000L; var cur = 0L; var asked = 0L
         while (thread === me) {
-            val t0 = System.currentTimeMillis()
+            val t0 = System.currentTimeMillis(); var again = false
             try {
                 val ways = Central.feedLive().ifEmpty { live }
-                val w = Ws(ways[k % ways.size] + (if (cur > 0) "&cursor=${cur - 5_000_000L}" else ""), 20_000); ws = w; connects++; error = ""
+                val w = Ws(ways[k % ways.size] + (if (cur > 0) "&cursor=${maxOf(cur, (System.currentTimeMillis() - 600_000L) * 1000L) - 5_000_000L}" else ""), 20_000); ws = w; connects++; error = ""; heardAt = System.currentTimeMillis()
+                if (cur == 0L) cur = heardAt * 1000L                                             // (what comes while a line is opened anew is not lost)
                 var ping = System.currentTimeMillis()
                 while (thread === me && w.open) {
                     val m = w.recv(10_000); val now = System.currentTimeMillis()
                     if (m != null) Buddy.live(m) { cur = it }?.let { take(it) }
-                    if (now - w.lastRx < 150_000L) heardAt = now
+                    if (m != null) heardAt = now
                     if (now - ping >= 60_000L) { ping = now; w.ping() }
-                    if (now - w.lastRx > 200_000L) throw Ws.Closed("nothing heard for ${(now - w.lastRx) / 1000} s")
+                    // (this server answers no ping, seen on the real network: a line that is silent for 5 minutes is opened anew from the place where
+                    //  it stopped, and the list is asked once at the same time - a dead line costs at most these minutes)
+                    if (now - w.lastRx > quietMs) { again = true; break }
                 }
             } catch (e: InterruptedException) { return } catch (e: Exception) { error = (e.message ?: e.javaClass.simpleName).take(80) } finally { try { ws?.close() } catch (e: Exception) { }; ws = null }
             if (thread !== me) return
-            if (System.currentTimeMillis() - t0 > 60_000L) wait = 2_000L
+            if (again || System.currentTimeMillis() - t0 > 60_000L) wait = 2_000L
             k++
             if (System.currentTimeMillis() - asked >= gapMs) { asked = System.currentTimeMillis(); try { val l = Buddy.list(get(Central.feedList() ?: list)); if (l.isNotEmpty()) heardAt = asked; l.forEach { take(it) } } catch (e: Exception) { } }
             try { Thread.sleep(minOf(wait, gapMs)) } catch (e: InterruptedException) { return }
@@ -71,7 +75,7 @@ object BuddyLine {
         c.connectTimeout = 10_000; c.readTimeout = 10_000; c.setRequestProperty("User-Agent", "RestalkerMobile")
         try { return c.inputStream.use { i -> val b = java.io.ByteArrayOutputStream(); val x = ByteArray(8192); while (b.size() < 400_000) { val n = i.read(x); if (n < 0) break; b.write(x, 0, n) }; b.toString("UTF-8") } } finally { c.disconnect() }
     }
-    fun reached(): Boolean = System.currentTimeMillis() - heardAt < 180_000L
+    fun reached(): Boolean = System.currentTimeMillis() - heardAt < quietMs + 120_000L
     fun status(): String = "Restock Buddy (1.1.22): " + (if (!on()) "off" else if (thread == null) "not read now (not watching)" else if (ws?.open == true) "read live" else "its live line is down, the list is asked") +
         "; connected $connects time(s), restocks heard $heardN, about a watched product $matchedN" + (if (error.isNotEmpty()) "; last problem: $error" else "")
 }

@@ -262,7 +262,7 @@ class PhoneTests {
         val s = RkApp.store(); val crowd = s.settings().crowd; s.setSettings { it.copy(crowd = false) }
         val now = java.time.Instant.now()
         fun post(id: String, text: String) = """{"uri":"at://d/app.bsky.feed.post/$id","record":{"text":"$text","createdAt":"${java.time.Instant.now()}"}}"""
-        val feed = java.util.concurrent.CopyOnWriteArrayList<String>(); val live = java.util.concurrent.LinkedBlockingQueue<String>(); var lineOk = false; var asks = 0
+        val feed = java.util.concurrent.CopyOnWriteArrayList<String>(); val live = java.util.concurrent.LinkedBlockingQueue<String>(); var lineOk = false; var asks = 0; val lines = java.util.concurrent.CopyOnWriteArrayList<String>()
         val srv = java.net.ServerSocket(0, 20, java.net.InetAddress.getByName("127.0.0.1"))
         Thread({ while (!srv.isClosed) try { val c = srv.accept(); Thread({ try { c.use { k ->
             val i = k.getInputStream(); val h = StringBuilder(); while (!h.endsWith("\r\n\r\n")) { val b = i.read(); if (b < 0) return@Thread; h.append(b.toChar()) }
@@ -271,7 +271,7 @@ class PhoneTests {
                 if (!lineOk) { o.write("HTTP/1.1 503 No\r\nContent-Length: 0\r\n\r\n".toByteArray()); o.flush(); return@Thread }
                 val key = Regex("(?im)^sec-websocket-key:\\s*(\\S+)").find(h)!!.groupValues[1]
                 val acc = android.util.Base64.encodeToString(java.security.MessageDigest.getInstance("SHA-1").digest((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").toByteArray()), android.util.Base64.NO_WRAP)
-                o.write("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: $acc\r\n\r\n".toByteArray()); o.flush()
+                o.write("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: $acc\r\n\r\n".toByteArray()); o.flush(); lines.add(h.toString().substringBefore("\r\n"))
                 while (true) { val d = live.take().toByteArray(); o.write(0x81); if (d.size < 126) o.write(d.size) else { o.write(126); o.write(d.size ushr 8); o.write(d.size and 255) }; o.write(d); o.flush() }
             }
             asks++; val b = ("{\"feed\":[" + feed.joinToString(",") { "{\"post\":$it}" } + "]}").toByteArray()
@@ -293,9 +293,11 @@ class PhoneTests {
             live.add("""{"did":"${com.restalker.mobile.core.Buddy.DID}","time_us":1,"kind":"commit","commit":{"operation":"create","collection":"app.bsky.feed.post","rkey":"n2","record":{"text":"Magic: The Gathering Final Fantasy Collector Booster Box\nBack in stock at Best Buy, $259.99 (list price)","createdAt":"${java.time.Instant.now()}"}}}""")
             assertTrue("a live post is used at once", waitFor(5_000) { BuddyLine.matchedN == 2 })
             val h = BuddyLine.heardN; feed.add(0, post("n2", "Magic: The Gathering Final Fantasy Collector Booster Box\\nBack in stock at Best Buy, $259.99 (list price)")); Thread.sleep(3_000); assertEquals("the same post is not used twice", h, BuddyLine.heardN)
+            // the live line is open but silent: it is opened anew by itself, from the place where it stopped, and the list is asked meanwhile
+            BuddyLine.quietMs = 4_000L; val c0 = lines.size; assertTrue("a silent line is opened anew", waitFor(40_000) { lines.size >= c0 + 2 }); assertTrue("... from where it stopped", lines.last().contains("cursor="))
             BuddyLine.set(false); assertTrue("switched off: closed", waitFor(5_000) { BuddyLine.status().contains(": off") } && !BuddyLine.on())
             live.add("x"); feed.add(0, post("n3", "Magic: The Gathering Final Fantasy Collector Booster Box\\nBack in stock at Target, $249.99")); val a0 = asks; Thread.sleep(5_000); assertEquals("... and nothing is asked any more", a0, asks); assertEquals(2, BuddyLine.matchedN)
-        } finally { BuddyLine.set(true); BuddyLine.inTests = false; BuddyLine.stop(); BuddyLine.live = com.restalker.mobile.core.Buddy.LIVE; BuddyLine.list = com.restalker.mobile.core.Buddy.LIST; BuddyLine.gapMs = 60_000L
+        } finally { BuddyLine.set(true); BuddyLine.inTests = false; BuddyLine.stop(); BuddyLine.live = com.restalker.mobile.core.Buddy.LIVE; BuddyLine.list = com.restalker.mobile.core.Buddy.LIST; BuddyLine.gapMs = 60_000L; BuddyLine.quietMs = 300_000L
             srv.close(); Trackers.reset(); s.remove("bud1"); s.setSettings { it.copy(crowd = crowd) } }
     }
 
