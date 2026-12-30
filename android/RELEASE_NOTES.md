@@ -6,6 +6,7 @@
 - Restock Buddy is a new tracker: its public restock posts are read live. Nothing to install or sign in to. Its switch is in
   Settings, Trackers on this phone.
 - New sets write their names in longer ways ("Nauctis: The Sunken Realm ..."). Alerts about them find the right product now.
+- The play booster box, which stores now just call "Booster Box", is recognized, and the decks of one set are told apart by their names.
 - New products on Restalker's list are offered as soon as you open the app.
 - How long the app stays away from a store that refused it is learnt from that store's own answers. There are no fixed waits.
 - When a store changes a stock word, or a source moves, it can be corrected for everyone without a new version.
